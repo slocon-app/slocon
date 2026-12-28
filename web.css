@@ -1,0 +1,13 @@
+/* ホーム画面版だけの調整: 切り欠き・ホームバー・キーボードを避ける */
+:root{--st:env(safe-area-inset-top,0px);--sr:env(safe-area-inset-right,0px);--sb:env(safe-area-inset-bottom,0px);--sl:env(safe-area-inset-left,0px);--kb:0px}
+html{touch-action:manipulation;-webkit-text-size-adjust:100%}
+body{padding:var(--st) var(--sr) var(--sb) var(--sl);-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+input,textarea{-webkit-user-select:text;user-select:text}
+.over{padding:var(--st) var(--sr) 0 var(--sl);bottom:var(--kb)}
+.over .panel{padding-bottom:max(0px,var(--sb) - var(--kb))}
+#viewer{padding:var(--st) var(--sr) var(--sb) var(--sl)}
+#toast{margin-top:var(--st)}
+.install,.webask{position:fixed;inset:0;z-index:20;padding:calc(var(--st) + 24px) calc(var(--sr) + 22px) calc(var(--sb) + 22px) calc(var(--sl) + 22px)}
+.install{background:var(--bg);overflow-y:auto;text-align:center}.install img{border-radius:19px;margin:5vh auto 16px;display:block}.install h1{font-size:22px}
+.install ol{text-align:left;max-width:420px;margin:18px auto;padding-left:1.5em;font-size:16px}.install li{margin:0 0 14px}.install .sub{max-width:420px;margin:0 auto 20px;text-align:left}.install .btn{max-width:420px}
+.webask{background:rgba(0,0,0,.62);display:flex;align-items:center;justify-content:center}.webask .card{background:var(--panel);width:100%;max-width:420px;padding:20px}.webask h2{margin-top:0;font-size:17px}
