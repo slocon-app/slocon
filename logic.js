@@ -131,6 +131,7 @@ var Logic = (function () {
       return [r.date, r.hall, r.mn || (mc && mc.name) || r.machine, r.no, r.start, r.end, r.preGames, (r.preGames || 0) + (r.games || 0), r.games, c.grape, c.cherry, c.sBig, c.cBig, c.sReg, c.cReg, k, r.invest, r.payout, m.diff, r.cin, r.cout, m.yen, r.best, r.high, r.memo, r.why, r.ev == null || r.ev === '' ? '' : Math.round(r.ev), r.luck, r.si, r.so, r.lend, r.exch, r.fee, c.uBig, c.uReg, r.whoName, r.tc, r.oc, r.ocn, net(r), r.p ? 'パチンコ' : 'スロット'].map(csvCell).join(',');
     });
     if (records.length && records.every(function (r) { return r.p; })) head = head.map(function (x) { return x.replace(/枚/g, '玉'); });
+    else if (records.some(function (r) { return r.p; })) head = head.map(function (x) { return x.replace(/枚/g, '枚・玉'); });
     return '\ufeff' + [head.join(',')].concat(rows).join('\r\n') + '\r\n';
   }
   function notesCsv(notes) {

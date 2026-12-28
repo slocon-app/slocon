@@ -50,7 +50,7 @@ function kindName(y, p) { return y + (p ? 'パチ' : 'スロ'); }
 function normSet(s) {
   s = obj(s); var o = {}, pos = function (v, d) { v = Logic.num(v); return v != null && v > 0 ? v : d; };
   o.sec = pos(s.sec, DEF.sec); o.lend = pos(s.lend, DEF.lend); o.exch = pos(s.exch, DEF.exch); o.mode = s.mode === 'p' ? 'p' : 's'; o.plend = pos(s.plend, DEF.plend); o.pexch = pos(s.pexch, DEF.pexch);
-  o.holdBig = int(s.holdBig, DEF.holdBig); o.holdReg = int(s.holdReg, DEF.holdReg); o.vibrate = s.vibrate !== false; o.flash = s.flash !== false; o.cost = s.cost !== false; o.group = s.group === true; o.oya = str(s.oya).trim().slice(0, 12) || '親'; o.members = []; (Array.isArray(s.members) ? s.members : []).map(obj).forEach(function (x) { var n = str(x.n).trim().slice(0, 12); if (n && /^[a-z0-9]{4,20}$/.test(str(x.id)) && o.members.length < 50 && !o.members.some(function (y) { return y.id === x.id; })) o.members.push({ id: x.id, n: n, off: x.off === true }); }); o.mini = s.mini === true; o.theme = Object.prototype.hasOwnProperty.call(THEMES, s.theme) ? s.theme : 'dark';
+  o.holdBig = int(s.holdBig, DEF.holdBig); o.holdReg = int(s.holdReg, DEF.holdReg); o.vibrate = s.vibrate !== false; o.flash = s.flash !== false; o.cost = s.cost !== false; o.all = s.all === true; o.group = s.group === true; o.oya = str(s.oya).trim().slice(0, 12) || '親'; o.members = []; (Array.isArray(s.members) ? s.members : []).map(obj).forEach(function (x) { var n = str(x.n).trim().slice(0, 12); if (n && /^[a-z0-9]{4,20}$/.test(str(x.id)) && o.members.length < 50 && !o.members.some(function (y) { return y.id === x.id; })) o.members.push({ id: x.id, n: n, off: x.off === true }); }); o.mini = s.mini === true; o.theme = Object.prototype.hasOwnProperty.call(THEMES, s.theme) ? s.theme : 'dark';
   o.favs = (Array.isArray(s.favs) ? s.favs : []).map(str).filter(function (x, i, a) { return x && a.indexOf(x) === i; }).slice(0, 100);
   var ar = obj(s.area); o.area = HL.some(function (x) { return x.pref === ar.p && (!ar.c || x.city === ar.c || x.grp === ar.c); }) ? { p: ar.p, c: str(ar.c) } : null;
   o.whys = (Array.isArray(s.whys) ? s.whys : []).map(function (x) { return str(x).trim().slice(0, 20); }).filter(function (x, i, a) { return x && WHY.indexOf(x) < 0 && a.indexOf(x) === i; }).slice(0, 12);
@@ -246,7 +246,17 @@ function hallPrefs() { // 設定画面の「ホール」
   }
 }
 // スロットとパチンコの切り替え。選んだほうは覚えておき、「稼働」と「収支」で共通に使う
-function modes(fn) { return h('div', { class: 'modes', role: 'group', 'aria-label': 'スロットとパチンコの切り替え' }, [['s', 'スロット', 't-play'], ['p', 'パチンコ', 't-pachi']].map(function (x) { return h('button', { type: 'button', 'aria-pressed': String(set.mode === x[0]), onclick: function () { if (set.mode === x[0]) return; setMode(x[0] === 'p'); (fn || render)(); } }, h('i', { class: 'ti ' + x[2], 'aria-hidden': 'true' }), h('span', {}, x[1]), h('i', { class: 'ti wm ' + x[2], 'aria-hidden': 'true' })); })); }
+// all=収支の画面だけに出す「合計」。稼働などで使う set.mode は変えずに、set.all で覚える
+function modes(fn, all) {
+  var cur = all && set.all ? 't' : set.mode;
+  return h('div', { class: 'modes' + (all ? ' m3' : ''), role: 'group', 'aria-label': all ? 'スロット、パチンコ、合計の切り替え' : 'スロットとパチンコの切り替え' }, [['s', 'スロット', 't-play'], ['p', 'パチンコ', 't-pachi']].concat(all ? [['t', '合計', 't-sum']] : []).map(function (x) {
+    return h('button', { type: 'button', 'aria-pressed': String(cur === x[0]), onclick: function () { if (cur === x[0]) return; if (all) set.all = x[0] === 't'; if (x[0] === 't') store('settings', set); else setMode(x[0] === 'p'); (fn || render)(); } }, h('i', { class: 'ti ' + x[2], 'aria-hidden': 'true' }), h('span', {}, x[1]), h('i', { class: 'ti wm ' + x[2], 'aria-hidden': 'true' }));
+  }));
+}
+function kindTag(p) { return h('span', { class: 'ktag' }, h('i', { class: 'ti ' + (p ? 't-pachi' : 't-play'), 'aria-hidden': 'true' }), p ? 'パチンコ' : 'スロット'); }
+// 収支の画面で見ている記録。合計のときは両方
+function shown() { return set.all ? bookRecs(false).concat(bookRecs(true)) : bookRecs(set.mode === 'p'); }
+function yenSum(L) { var y = 0, c = 0; L.forEach(function (r) { var v = r.status === 'done' ? yenOf(r) : null; if (v != null) { y += v; c++; } }); return c ? y : null; }
 function setMode(p) { set.mode = p ? 'p' : 's'; store('settings', set); }
 function kindRecs(p) { return recs.filter(function (r) { return r.p === p; }); }
 /* ---------- グループ管理 ---------- */
@@ -968,11 +978,11 @@ function costBox(L) {
 function dayRow(r, plain) { // 1件の収支。plain=日付を出さない
   var a = r.status === 'active', y = yenOf(r), d = r.date;
   return h('button', { type: 'button', class: 'day', onclick: function () { if (a) { close(); go('play'); } else editSheet(r); } }, !plain && h('span', { class: 'dd' }, h('small', {}, WD[wday(d)]), h('b', { class: 'num' }, String(+d.slice(8)))),
-    h('span', { class: 'dm' }, h('b', {}, r.mn), h('small', {}, (r.photos.length ? '写真' + r.photos.length + '枚　' : '') + (whoTag(r) && whoTag(r) + '　') + (r.hall || 'ホール未入力') + (r.no ? '　' + r.no + '番台' : '')), costText(r) && h('small', {}, costText(r))), h('span', { class: 'dv' }, a ? '稼働中' : y == null ? h('span', { class: 'sub' }, '未入力') : val(y, set.unit)));
+    h('span', { class: 'dm' }, h('b', {}, r.mn), h('small', {}, set.all && kindTag(r.p), (r.photos.length ? '写真' + r.photos.length + '枚　' : '') + (whoTag(r) && whoTag(r) + '　') + (r.hall || 'ホール未入力') + (r.no ? '　' + r.no + '番台' : '')), costText(r) && h('small', {}, costText(r))), h('span', { class: 'dv' }, a ? '稼働中' : y == null ? h('span', { class: 'sub' }, '未入力') : val(y, set.unit)));
 }
 function viewCal(box) {
   var y = +bookMonth.slice(0, 4), mo = +bookMonth.slice(5), n = new Date(y, mo, 0).getDate(), first = new Date(y, mo - 1, 1).getDay(), T = today(), by = {}, sum = 0, cnt = 0, D = 0, dc = 0;
-  var P = set.mode === 'p', L = bookRecs(P).filter(function (r) { return r.date.slice(0, 7) === bookMonth; }).sort(function (a, b) { return a.date + a.start < b.date + b.start ? -1 : 1; });
+  var P = set.mode === 'p', L = shown().filter(function (r) { return r.date.slice(0, 7) === bookMonth; }).sort(function (a, b) { return a.date + a.start < b.date + b.start ? -1 : 1; });
   L.forEach(function (r) { var o = by[r.date] = by[r.date] || { n: 0, c: 0, y: 0 }, m = r.status === 'active' ? {} : Logic.money(r), yn = r.status === 'active' ? null : yenOf(r); o.n++; if (yn != null) { o.c++; o.y += yn; sum += yn; cnt++; } if (m.diff != null && r.status !== 'active') { D += m.diff; dc++; } });
   var days = Object.keys(by), pay = days.filter(function (d) { return by[d].c; }), up = pay.filter(function (d) { return by[d].y > 0; }).length;
   var nd = {}; calNotes().forEach(function (g) { nd[g.date] = 1; });
@@ -983,7 +993,7 @@ function viewCal(box) {
     grid.appendChild(h('button', { type: 'button', class: 'cd' + c + (d === T ? ' td' : '') + (d > T ? ' ft' : '') + (nd[d] ? ' mm' : ''), 'aria-label': mo + '月' + i + '日 ' + (has ? sign(o.y) + set.unit : o ? '収支未入力' : '記録なし') + (nd[d] ? '、メモあり' : ''), onclick: function () { daySheet(d); } }, h('b', {}, String(i)), h('small', { class: has && calYen(o.y).length > 7 ? 'sm' : null }, has ? calYen(o.y) : o ? '未入力' : '')));
   })(i);
   var card = h('section', { class: 'cal' }, h('header', {}, h('button', { type: 'button', class: 'ar', 'aria-label': '前の月', onclick: function () { monthStep(-1); } }, '‹'), h('h1', {}, y + '年' + mo + '月'), h('button', { type: 'button', class: 'ar', 'aria-label': '次の月', onclick: function () { monthStep(1); } }, '›')),
-    h('div', { class: 'tot' }, h('b', { class: 'num ' + (sum > 0 ? 'pos' : sum < 0 ? 'neg' : '') }, cnt ? sign(sum) : '0', h('small', {}, set.unit)), h('p', { class: 'num' }, ['稼働 ' + days.length + '日', pay.length && 'プラス ' + up + '日', dc && '差' + U(P) + ' ' + sign(D) + U(P)].filter(Boolean).join('　'))), costBox(L), grid, Object.keys(nd).some(function (d) { return d.slice(0, 7) === bookMonth; }) && h('p', { class: 'note mmk' }, 'メモのある日'));
+    h('div', { class: 'tot' }, h('b', { class: 'num ' + (sum > 0 ? 'pos' : sum < 0 ? 'neg' : '') }, cnt ? sign(sum) : '0', h('small', {}, set.unit)), h('p', { class: 'num' }, ['稼働 ' + days.length + '日', pay.length && 'プラス ' + up + '日', !set.all && dc && '差' + U(P) + ' ' + sign(D) + U(P)].filter(Boolean).join('　'))), set.all && h('div', { class: 'br' }, [false, true].map(function (p) { return h('div', {}, kindTag(p), h('b', {}, val(yenSum(L.filter(function (r) { return r.p === p; })), set.unit))); })), costBox(L), grid, Object.keys(nd).some(function (d) { return d.slice(0, 7) === bookMonth; }) && h('p', { class: 'note mmk' }, 'メモのある日'));
   var x0 = null, y0; card.addEventListener('touchstart', function (e) { x0 = e.touches.length === 1 ? e.touches[0].clientX : null; y0 = e.touches[0].clientY; }, { passive: true });
   card.addEventListener('touchend', function (e) { if (x0 == null) return; var t = e.changedTouches[0], dx = t.clientX - x0; x0 = null; if (Math.abs(dx) > 60 && Math.abs(t.clientY - y0) < 45) monthStep(dx < 0 ? 1 : -1); }, { passive: true });
   add(box, [card, L.length ? h('div', { class: 'days' }, L.map(function (r) { return dayRow(r); })) : h('p', { class: 'sub gap' }, '日付を押すと、その日の収支を入力できます。'),
@@ -992,14 +1002,16 @@ function viewCal(box) {
 function dayName(d) { return +d.slice(5, 7) + '月' + +d.slice(8) + '日（' + WD[wday(d)] + '）'; }
 // カレンダーに出すメモ。スロットとパチンコ、打ち手の選択に合わせる。どちらか決まらないメモは両方に出す
 function calNotes() {
-  var P = set.mode === 'p', B = bookRecs(P); return allNotes().filter(function (g) { return g.r ? B.indexOf(g.r) >= 0 : !g.machine || g.machine.slice(0, 2) === 'c:' || /^p\d/.test(g.machine) === P; });
+  var P = set.mode === 'p', B = shown(); return allNotes().filter(function (g) { return g.r ? B.indexOf(g.r) >= 0 : set.all || !g.machine || g.machine.slice(0, 2) === 'c:' || /^p\d/.test(g.machine) === P; });
 }
 function daySheet(d) {
   if (d > today()) return toast('まだ来ていない日付です');
-  var L = bookRecs(set.mode === 'p').filter(function (r) { return r.date === d; }), M = calNotes().filter(function (g) { return g.date === d; }); if (!L.length && !M.length) return quickSheet(d);
-  sheet(dayName(d), [L.length > 0 && h('div', { class: 'days' }, L.map(function (r) { return dayRow(r, true); })), M.length > 0 && [h('h2', {}, 'この日のメモ'), h('p', { class: 'note' }, '文を押すと、続きを書けます。メモ画面にも同じ内容が反映されます。'), M.map(function (g) { return noteCard(g, 'date'); })],
-    h('div', { class: 'gap' }, btn('この日のメモを書く', function () { noteSheet({ date: d }, true); }, 'wide'))], btn('この日の収支を追加', function () { quickSheet(d); }, 'main'));
+  var L = shown().filter(function (r) { return r.date === d; }), M = calNotes().filter(function (g) { return g.date === d; }); if (!L.length && !M.length && !set.all) return quickSheet(d);
+  sheet(dayName(d), [set.all && L.length > 0 && h('div', { class: 'dsum' }, h('span', {}, 'この日の合計'), h('b', {}, val(yenSum(L), set.unit))), L.length > 0 && h('div', { class: 'days' }, L.map(function (r) { return dayRow(r, true); })), M.length > 0 && [h('h2', {}, 'この日のメモ'), h('p', { class: 'note' }, '文を押すと、続きを書けます。メモ画面にも同じ内容が反映されます。'), M.map(function (g) { return noteCard(g, 'date'); })],
+    h('div', { class: 'gap' }, btn('この日のメモを書く', function () { noteSheet({ date: d }, true); }, 'wide'))], set.all ? kindBtns(d) : btn('この日の収支を追加', function () { quickSheet(d); }, 'main'));
 }
+// 合計の画面から足すときは、先に種類を選んでもらう
+function kindBtns(d) { return h('div', { class: 'kbs', role: 'group', 'aria-label': '収支を追加する種類' }, h('p', { class: 'note' }, 'この日の収支を追加'), h('div', { class: 'row' }, [false, true].map(function (p) { return btn(p ? 'パチンコ' : 'スロット', function () { quickSheet(d, null, null, p); }, 'main grow'); }))); }
 function quickSheet(d, w, who, pk) { // 後日の入力用。機種と店は空欄でもよい。w=書きかけの内容、who・pk=精算画面から決めた打ち手と、パチンコか
   var s = w ? w.v : { who: who != null ? who : set.group && bookWho !== '*' ? bookWho : '' }, P = w ? s.p === true : pk != null ? pk : set.mode === 'p', wf = whoField(s.who, function (v) { m.who(v); });
   var l = kindRecs(P).sort(function (a, b) { return a.date < b.date ? -1 : 1; }).pop() || {}, lh = w ? s.hall : l.hall || set.favs[0], f = { date: field({ label: '日付', type: 'date', value: w ? s.date : d }), no: field({ label: '台番号', mode: 'numeric', ph: '任意', value: s.no }), hall: hallField({ value: lh, none: true, on: function (v) { m.hall(v); } }), machine: machField({ value: s.machine || '', none: true, kind: P ? 'p' : 's', hall: function () { return f.hall.input.value; } }) }, memo = field({ label: 'メモ', area: true, full: true, ph: MEMOPH, value: s.memo });
@@ -1015,26 +1027,27 @@ function quickSheet(d, w, who, pk) { // 後日の入力用。機種と店は空�
 }
 function viewBook(v) {
   var box = h('div', { class: 'scroll' }), Yr = bookMonth.slice(0, 4), key = bookRange === 'm' ? bookMonth : bookRange === 'y' ? Yr : ''; v.appendChild(box);
-  if (!set.group && bookView === 'settle') bookView = 'cal'; if (!set.group && bookChart === 'who') bookChart = 'sum'; if (!set.group && bookBy === 'who') bookBy = 'machine';
+  if (!set.group && bookView === 'settle') bookView = 'cal'; if (set.all && bookView === 'truth') bookView = 'graph'; if (set.all && bookChart === 'machine') bookChart = 'sum'; if (!set.group && bookChart === 'who') bookChart = 'sum'; if (!set.group && bookBy === 'who') bookBy = 'machine';
   if (bookView === 'settle') { add(box, bookSeg()); return viewSettle(box); }
-  var P = set.mode === 'p', u1 = U(P), wc = whoChips(), inR = bookRecs(P).filter(function (r) { return r.date.indexOf(key) === 0; }).sort(function (a, b) { return (b.date + b.start) < (a.date + a.start) ? -1 : 1; });
+  var P = set.mode === 'p', all = set.all, bu = all ? 'yen' : bookUnit, u1 = U(P), wc = whoChips(), inR = shown().filter(function (r) { return r.date.indexOf(key) === 0; }).sort(function (a, b) { return (b.date + b.start) < (a.date + a.start) ? -1 : 1; });
   var done = inR.filter(function (r) { return r.status === 'done'; }), mv = done.map(function (r) { return Logic.money(r); }), ny = done.map(yenOf);
-  function noCost() { return set.cost && done.some(Logic.cost) && h('p', { class: 'note' }, '機種別の収支と勝率は、台の成績がわかるように経費を差し引かずに計算しています。'); }
+  function noCost() { return set.cost && done.some(Logic.cost) && h('p', { class: 'note' }, (all ? '' : '機種別の収支と') + '勝率は、台の成績がわかるように経費を差し引かずに計算しています。'); }
   var D = 0, Y = 0, yc = 0, win = 0, cnt = 0, dc = 0, G = 0; mv.forEach(function (m, i) { G += done[i].games; if (m.diff != null) { D += m.diff; dc++; } if (ny[i] != null) { Y += ny[i]; yc++; } if (m.yen != null) { cnt++; if (won(m)) win++; } });
   function step(d) { var p = bookMonth.split('-').map(Number), t = bookRange === 'y' ? new Date(p[0] + d, p[1] - 1, 1) : new Date(p[0], p[1] - 1 + d, 1); bookMonth = t.getFullYear() + '-' + pad2(t.getMonth() + 1); render(); }
-  function bookSeg() { return segBtns('many', [['cal', 'カレンダー'], ['graph', 'グラフ・集計'], ['truth', '答え合わせ']].concat(set.group ? [['settle', '精算']] : []), bookView, function (x) { bookView = x; }); }
-  add(box, [modes(), bookSeg(), wc]); if (bookView === 'cal') return viewCal(box);
+  function bookSeg() { return segBtns('many', [['cal', 'カレンダー'], ['graph', 'グラフ・集計']].concat(set.all ? [] : [['truth', '答え合わせ']], set.group ? [['settle', '精算']] : []), bookView, function (x) { bookView = x; }); }
+  add(box, [modes(null, true), bookSeg(), wc]); if (bookView === 'cal') return viewCal(box);
   var un = bookRange === 'y' ? '年' : '月';
   add(box, [segBtns('', [['m', '月'], ['y', '年'], ['a', '全期間']], bookRange, function (x) { bookRange = x; }),
     bookRange !== 'a' && h('div', { class: 'row', style: 'justify-content:space-between' }, btn('前' + (un === '年' ? '年' : '月'), function () { step(-1); }), h('b', {}, un === '年' ? Yr + '年' : Yr + '年' + +bookMonth.slice(5) + '月'), btn('翌' + un, function () { step(1); }))]);
   if (bookView === 'truth') return viewTruth(box, done);
-  add(box, [h('div', { class: 'tiles two' }, [['差' + u1, val(dc ? D : null, u1)], ['収支', val(yc ? Y : null, set.unit)], ['勝率', cnt ? Math.round(win / cnt * 100) + '%（' + win + '/' + cnt + '）' : '—'], ['総回転数', fmt(G)]].map(function (t) { return h('div', { class: 'tile' }, h('small', {}, t[0]), h('b', {}, t[1])); })), costBox(done)]);
-  var O = 0, oc = 0; bookRecs(!P).forEach(function (r) { if (r.status !== 'done' || r.date.indexOf(key) !== 0) return; var y = yenOf(r); if (y != null) { O += y; oc++; } });
+  add(box, [h('div', { class: 'tiles two' }, [!all && ['差' + u1, val(dc ? D : null, u1)], [all ? '合計の収支' : '収支', val(yc ? Y : null, set.unit)], ['勝率', cnt ? Math.round(win / cnt * 100) + '%（' + win + '/' + cnt + '）' : '—'], !all && ['総回転数', fmt(G)]].filter(Boolean).map(function (t) { return h('div', { class: 'tile' }, h('small', {}, t[0]), h('b', {}, t[1])); })), costBox(done)]);
+  var O = 0, oc = 0; if (!all) bookRecs(!P).forEach(function (r) { if (r.status !== 'done' || r.date.indexOf(key) !== 0) return; var y = yenOf(r); if (y != null) { O += y; oc++; } });
   if (oc && yc) add(box, h('p', { class: 'note' }, (P ? 'スロット' : 'パチンコ') + 'も合わせた収支は ' + sign(Y + O) + set.unit + ' です。'));
   // グラフ
-  var pts = done.map(function (r, i) { return { r: r, v: bookUnit === 'diff' ? mv[i].diff : bookChart === 'machine' ? mv[i].yen : ny[i] }; }).filter(function (p) { return p.v != null; }).reverse(), u = bookUnit === 'diff' ? u1 : set.unit;
-  add(box, [h('h2', {}, 'グラフ'), segBtns('many', [['sum', '累計'], ['time', bookRange === 'm' ? '日別' : '月別'], ['week', '曜日別'], ['machine', '機種別'], ['hall', 'ホール別']].concat(set.group ? [['who', '打ち手別']] : []), bookChart, function (x) { bookChart = x; }), segBtns('', [['yen', '収支（' + set.unit + '）'], ['diff', '差' + u1]], bookUnit, function (x) { bookUnit = x; })]);
-  if (!pts.length) add(box, h('div', { class: 'card sub' }, bookUnit === 'diff' && cnt ? '差' + u1 + 'の記録がありません。「収支（' + set.unit + '）」に切り替えると表示できます。' : '投資・回収、または差' + u1 + '数を入れた記録があると、ここにグラフが出ます。'));
+  var pts = done.map(function (r, i) { return { r: r, v: bu === 'diff' ? mv[i].diff : bookChart === 'machine' ? mv[i].yen : ny[i] }; }).filter(function (p) { return p.v != null; }).reverse(), u = bu === 'diff' ? u1 : set.unit;
+  add(box, [h('h2', {}, 'グラフ'), segBtns('many', [['sum', '累計'], ['time', bookRange === 'm' ? '日別' : '月別'], ['week', '曜日別']].concat(all ? [] : [['machine', '機種別']], [['hall', 'ホール別']], set.group ? [['who', '打ち手別']] : []), bookChart, function (x) { bookChart = x; }), !all && segBtns('', [['yen', '収支（' + set.unit + '）'], ['diff', '差' + u1]], bookUnit, function (x) { bookUnit = x; })]);
+  if (!pts.length) add(box, h('div', { class: 'card sub' }, bu === 'diff' && cnt ? '差' + u1 + 'の記録がありません。「収支（' + set.unit + '）」に切り替えると表示できます。' : (all ? '投資・回収' : '投資・回収、または差' + u1 + '数') + 'を入れた記録があると、ここにグラフが出ます。'));
+  else if (bookChart === 'sum' && all) { var c3 = { a: 0, s: 0, p: 0 }; add(box, sumLines(pts.map(function (p) { c3.a += p.v; c3[p.r.p ? 'p' : 's'] += p.v; return { l: p.r.date, a: c3.a, s: c3.s, p: c3.p, t: p.r.date.slice(5).replace('-', '/') + '　' + sign(p.v) + u + '　' + p.r.mn }; }), u)); }
   else if (bookChart === 'sum') { var s = 0; add(box, lineChart(pts.map(function (p) { s += p.v; return { l: p.r.date, v: s, t: p.r.date.slice(5).replace('-', '/') + '　' + sign(p.v) + u + '　' + p.r.mn }; }), u)); }
   else if (bookChart === 'time' || bookChart === 'week') {
     var sl = [], ix = {}, W = '日月火水木金土'; var slot = function (k, l, t) { ix[k] = sl.length; sl.push({ l: l, t: t, v: 0, n: 0 }); }, i;
@@ -1047,7 +1060,13 @@ function viewBook(v) {
     var gg = {}, keys = []; pts.forEach(function (p) { var k = bookChart === 'who' ? whoName(p.r.who) : bookChart === 'machine' ? p.r.mn : p.r.hall || '未入力'; if (!Object.prototype.hasOwnProperty.call(gg, k)) { gg[k] = 0; keys.push(k); } gg[k] += p.v; }); keys.sort(function (a, b) { return gg[b] - gg[a]; });
     add(box, hbars(keys, gg, u));
   }
-  if (done.length) {
+  if (done.length && all) {
+    var part = function (n, f) { var L = done.map(function (r, i) { return { r: r, m: mv[i], y: ny[i] }; }).filter(function (x) { return f(x.r); }), c = L.filter(function (x) { return x.m.yen != null; }), y = L.filter(function (x) { return x.y != null; }); return { y: y.reduce(function (a, x) { return a + x.y; }, 0), row: [n, L.length + '回', c.length ? Math.round(c.filter(function (x) { return won(x.m); }).length / c.length * 100) + '%' : '—', val(y.length ? y.reduce(function (a, x) { return a + x.y; }, 0) : null, '')] }; };
+    var by = function (name) { var K = []; done.forEach(function (r) { var k = name(r); if (K.indexOf(k) < 0) K.push(k); }); return K.map(function (k) { return part(k, function (r) { return name(r) === k; }); }).sort(function (a, b) { return b.y - a.y; }).map(function (x) { return x.row; }); };
+    var T3 = [part('スロット', function (r) { return !r.p; }).row, part('パチンコ', function (r) { return r.p; }).row, part(h('b', {}, '合計'), function () { return true; }).row];
+    add(box, [h('h2', {}, '集計'), table(['種類', '稼働', '勝率', set.unit], T3, true), noCost(), h('h2', {}, 'ホール別（スロットとパチンコの合計）'), table(['ホール', '稼働', '勝率', set.unit], by(function (r) { return r.hall || '未入力'; }), true),
+      set.group && [h('h2', {}, '打ち手別（スロットとパチンコの合計）'), table(['打ち手', '稼働', '勝率', set.unit], by(function (r) { return whoName(r.who); }), true)]]);
+  } else if (done.length) {
     var g = {}, gk = []; done.forEach(function (r, i) { var k = bookBy === 'who' ? whoName(r.who) : bookBy === 'machine' ? r.mn : r.hall || '未入力'; if (!Object.prototype.hasOwnProperty.call(g, k)) { g[k] = { n: 0, d: 0, y: 0, w: 0, c: 0, dc: 0, yc: 0 }; gk.push(k); } var o = g[k]; o.n++; if (mv[i].diff != null) { o.dc++; o.d += mv[i].diff; } var y = bookBy === 'machine' ? mv[i].yen : ny[i]; if (y != null) { o.yc++; o.y += y; } if (mv[i].yen != null) { o.c++; if (won(mv[i])) o.w++; } });
     add(box, [h('h2', {}, '集計'), segBtns('', [['machine', '機種別'], ['hall', 'ホール別']].concat(set.group ? [['who', '打ち手別']] : []), bookBy, function (x) { bookBy = x; }),
       table([bookBy === 'who' ? '打ち手' : bookBy === 'machine' ? '機種' : 'ホール', '稼働', '勝率', '差' + u1, set.unit], gk.sort(function (a, b) { return g[b].y - g[a].y; }).map(function (k) { var o = g[k]; return [k, o.n + '回', o.c ? Math.round(o.w / o.c * 100) + '%' : '—', val(o.dc ? o.d : null, ''), val(o.yc ? o.y : null, '')]; }), true), noCost()]);
@@ -1057,10 +1076,10 @@ function viewBook(v) {
   inR.forEach(function (r) {
     var m = Logic.money(r), a = r.status === 'active', jug = Logic.machine(r.machine), c = jug ? 'BIG ' + bigs(r) + '　REG ' + regs(r) : r.k.filter(function (x) { return x.v; }).map(function (x) { return x.n + ' ' + x.v; }).join('　');
     add(box, h('button', { type: 'button', class: 'rec', onclick: function () { if (a) go('play'); else editSheet(r); } }, h('div', { class: 'row' }, h('span', { class: 'sub num t' }, r.date.slice(bookRange === 'a' ? 2 : 5).replace(/-/g, '/') + '　' + (whoTag(r) && whoTag(r) + '　') + (r.hall || 'ホール未入力')), h('b', { class: 'v' }, a ? '稼働中' : yenOf(r) == null ? h('span', { class: 'sub' }, '収支未入力') : val(yenOf(r), set.unit))),
-      h('div', { class: 'row' }, h('span', { class: 't' }, r.mn + (r.no ? '　' + r.no + '番台' : '')), !a && h('span', { class: 'sub', style: 'white-space:nowrap' }, m.diff == null ? '' : sign(m.diff) + u1)),
-      h('div', { class: 'sub num' }, fmt(own(r)) + '回転' + (c ? '　' + c : '') + (r.high != null && !a ? '　設定4以上 ' + r.high + '%' : '') + (r.photos.length ? '　写真' + r.photos.length + '枚' : '') + (costText(r) && '　' + costText(r)))));
+      h('div', { class: 'row' }, h('span', { class: 't' }, r.mn + (r.no ? '　' + r.no + '番台' : '')), !a && h('span', { class: 'sub', style: 'white-space:nowrap' }, m.diff == null ? '' : sign(m.diff) + U(r.p))),
+      h('div', { class: 'sub num' }, all && kindTag(r.p), fmt(own(r)) + '回転' + (c ? '　' + c : '') + (r.high != null && !a ? '　設定4以上 ' + r.high + '%' : '') + (r.photos.length ? '　写真' + r.photos.length + '枚' : '') + (costText(r) && '　' + costText(r)))));
   });
-  add(box, h('div', { class: 'row gap' }, h('span', { class: 'grow' }, btn('手入力で追加', addManual, 'wide')), done.length > 0 && h('span', { class: 'grow' }, btn('CSVを書き出す', function () { saveFile((P ? 'pachinko-' : 'slot-') + (key || 'all') + '.csv', 'text/csv', Logic.csv(done.slice().reverse().map(function (r) { var e = evOf(r), a = Logic.actual(r); return Object.assign({}, r, { whoName: set.members.length ? whoName(r.who) : '', ev: e, luck: e != null && a != null ? Math.round(a - e) : '' }); }))); }, 'wide'))));
+  add(box, h('div', { class: 'row gap' }, h('span', { class: 'grow' }, btn('手入力で追加', addManual, 'wide')), done.length > 0 && h('span', { class: 'grow' }, btn('CSVを書き出す', function () { saveFile((all ? 'total-' : P ? 'pachinko-' : 'slot-') + (key || 'all') + '.csv', 'text/csv', Logic.csv(done.slice().reverse().map(function (r) { var e = evOf(r), a = Logic.actual(r); return Object.assign({}, r, { whoName: set.members.length ? whoName(r.who) : '', ev: e, luck: e != null && a != null ? Math.round(a - e) : '' }); }))); }, 'wide'))));
 }
 // 横棒。0を基準に、右がプラス、左がマイナス
 function hbars(keys, gg, u) {
@@ -1238,7 +1257,7 @@ function viewSettle(box) {
     if (st.k !== 'new') add(out, h('div', { class: 'gap' }, btn('この日の保存を取り消す', function () { sheet('保存を取り消しますか？', h('p', {}, dayName(d) + 'の収支と取り分を、預かりから外します。稼働の記録は消えません。' + (st.k === 'done' ? 'この日は精算済みです。' : '')), [btn('やめる', close), btn('取り消す', function () { delete s.sv; close(); put(true); toast('保存を取り消しました'); }, 'danger')]); }, 'wide')));
   }
 }
-function addManual() { quickSheet(bookMonth === today().slice(0, 7) ? today() : bookMonth + '-01'); }
+function addManual() { var d = bookMonth === today().slice(0, 7) ? today() : bookMonth + '-01'; if (set.all) daySheet(d); else quickSheet(d); }
 /* ---------- グラフ部品 ---------- */
 var CW = 340, CH = 190, CL = 46, CR = 12, CT = 12, CB = 24;
 function tick(n) { return n === 0 ? '0' : Math.abs(n) >= 10000 ? (n > 0 ? '+' : '−') + (Math.abs(n) / 10000) + '万' : sign(n); }
@@ -1259,6 +1278,16 @@ function lineChart(p, u) {
   if (last) s.appendChild(svg('path', { d: p.map(function (q, i) { return (i ? 'L' : 'M') + x(i).toFixed(1) + ' ' + f.y(q.v).toFixed(1); }).join(''), fill: 'none', stroke: 'var(--c1)', 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }));
   var hair = svg('line', { y1: CT, y2: CH - CB, stroke: 'var(--axis)', 'stroke-width': 1, visibility: 'hidden' }), dot = svg('circle', { r: 4.5, fill: 'var(--c1)', stroke: 'var(--card)', 'stroke-width': 2, cx: x(last), cy: f.y(p[last].v) }); s.appendChild(hair); s.appendChild(dot);
   return hover(s, p.length, x, function (i) { hair.setAttribute('x1', x(i)); hair.setAttribute('x2', x(i)); hair.setAttribute('visibility', 'visible'); dot.setAttribute('cx', x(i)); dot.setAttribute('cy', f.y(p[i].v)); return [h('b', {}, '累計 ' + sign(p[i].v) + u), p[i].t]; });
+}
+function sumLines(p, u) { // 合計の画面。合計（太線）、スロット（細線）、パチンコ（点線）の累計
+  var last = p.length - 1, K = [['p', 'パチンコ', 'var(--sub)', 1.8, '5 4'], ['s', 'スロット', 'var(--c1)', 1.8, null], ['a', '合計', 'var(--ink)', 3.2, null]], f = frame([].concat.apply([], K.map(function (k) { return p.map(function (q) { return q[k[0]]; }); })), '累計の推移。' + K.slice().reverse().map(function (k) { return k[1] + ' ' + sign(p[last][k[0]]) + u; }).join('、')), s = f.s, x = function (i) { return last ? CL + (CW - CL - CR) * i / last : (CL + CW - CR) / 2; };
+  var lab = function (i) { return p[i].l.slice(bookRange === 'm' ? 5 : 2).replace(/-/g, '/'); }; xText(s, x(0), lab(0), last ? 'start' : 'middle'); if (last) xText(s, x(last), lab(last), 'end');
+  var hair = svg('line', { y1: CT, y2: CH - CB, stroke: 'var(--axis)', 'stroke-width': 1, visibility: 'hidden' }); s.appendChild(hair);
+  var dots = K.map(function (k) {
+    if (last) { var o = { d: p.map(function (q, i) { return (i ? 'L' : 'M') + x(i).toFixed(1) + ' ' + f.y(q[k[0]]).toFixed(1); }).join(''), fill: 'none', stroke: k[2], 'stroke-width': k[3], 'stroke-linejoin': 'round', 'stroke-linecap': k[4] ? 'butt' : 'round' }; if (k[4]) o['stroke-dasharray'] = k[4]; s.appendChild(svg('path', o)); }
+    var d = svg('circle', { r: k[0] === 'a' ? 4.5 : 3.5, fill: k[2], stroke: 'var(--card)', 'stroke-width': 2, cx: x(last), cy: f.y(p[last][k[0]]) }); s.appendChild(d); return d;
+  });
+  return [h('div', { class: 'lgd' }, h('span', {}, h('i', { class: 't' }), '合計'), h('span', {}, h('i', {}), 'スロット'), h('span', {}, h('i', { class: 'e' }), 'パチンコ')), hover(s, p.length, x, function (i) { hair.setAttribute('x1', x(i)); hair.setAttribute('x2', x(i)); hair.setAttribute('visibility', 'visible'); K.forEach(function (k, j) { dots[j].setAttribute('cx', x(i)); dots[j].setAttribute('cy', f.y(p[i][k[0]])); }); return K.slice().reverse().map(function (k) { return h('b', {}, k[1] + ' ' + sign(p[i][k[0]]) + u); }).concat(p[i].t); })];
 }
 function twoLines(p) { // 期待（点線）と実際（実線）の累計
   var u = U(set.mode === 'p'), last = p.length - 1, f = frame(p.map(function (x) { return x.e; }).concat(p.map(function (x) { return x.a; })), '累計の推移。期待 ' + sign(p[last].e) + u + '、実際 ' + sign(p[last].a) + u), s = f.s, x = function (i) { return last ? CL + (CW - CL - CR) * i / last : (CL + CW - CR) / 2; }, K = [['e', 'var(--sub)', '5 4'], ['a', 'var(--c1)', null]];
@@ -1324,7 +1353,7 @@ function viewSet(v) {
     return h('div', { class: 'gap' }, btn('設定を保存', function () {
         if (!(num(f.sec) >= 0.5)) return toast('1回転の秒数は0.5以上で入力してください');
         var a = active(); if (a) { var g = Logic.ownGames(a.clock, Date.now(), set.sec); a.clock = { base: g, since: a.clock.running ? Math.max(a.clock.since, Date.now()) : Date.now(), running: a.clock.running }; saveRecs(); }
-        set = normSet({ sec: num(f.sec), holdBig: num(f.hb), holdReg: num(f.hr), lend: num(f.lend), exch: num(f.exch), plend: num(f.pl), pexch: num(f.px), mode: set.mode, vibrate: set.vibrate, flash: set.flash, cost: set.cost, group: set.group, oya: set.oya, members: set.members, mini: set.mini, theme: set.theme, favs: set.favs, area: set.area, counters: set.counters, whys: set.whys, kinds: set.kinds, rates: set.rates, unit: set.unit }); store('settings', set); toast('保存しました');
+        set = normSet({ sec: num(f.sec), holdBig: num(f.hb), holdReg: num(f.hr), lend: num(f.lend), exch: num(f.exch), plend: num(f.pl), pexch: num(f.px), mode: set.mode, vibrate: set.vibrate, flash: set.flash, cost: set.cost, all: set.all, group: set.group, oya: set.oya, members: set.members, mini: set.mini, theme: set.theme, favs: set.favs, area: set.area, counters: set.counters, whys: set.whys, kinds: set.kinds, rates: set.rates, unit: set.unit }); store('settings', set); toast('保存しました');
       }, 'main wide'));
   }
   add(v, h('div', { class: 'scroll sets' }, h('h1', {}, '設定'), h('h2', {}, '画面の色'), h('div', { class: 'themes', role: 'group', 'aria-label': '画面の色' }, Object.keys(THEMES).map(function (k) { return h('button', { type: 'button', class: 'tm', 'data-theme': k, 'aria-pressed': String(set.theme === k), onclick: function () { set.theme = k; store('settings', set); theme(); [].forEach.call(document.querySelectorAll('.tm'), function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-theme') === k)); }); } }, h('i', {}, h('u', {}), h('u', {}), h('u', {})), THEMES[k][0]); })), h('h2', {}, 'カウントボタンを押したとき'), fb, vb, h('h2', {}, '自動カウント'), h('div', { class: 'grid2' }, f.sec, f.hb, f.hr), h('p', { class: 'note' }, 'ジャグラーでボーナスを押すと、消化中のぶんだけ回転数の加算を止めます。止めない場合は0にします。'), saveBtn(), h('h2', {}, LIST ? '自分の地域とホール' : '自分のホール'), hallPrefs(),

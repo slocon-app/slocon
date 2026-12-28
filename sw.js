@@ -1,6 +1,6 @@
 'use strict';
 // 画面のファイルを端末に置き、圏外でも開けるようにする。中身が変わると VERSION も変わり、次に開いたときに新しくなる
-var VERSION = '49ce9302fdc2', FILES = ["app.js", "catalog.js", "data.js", "icon-180.png", "icon-192.png", "icon-512.png", "index.html", "logic.js", "manifest.webmanifest", "style.css", "web.css", "web.js"];
+var VERSION = '056374fecf52', FILES = ["app.js", "catalog.js", "data.js", "icon-180.png", "icon-192.png", "icon-512.png", "index.html", "logic.js", "manifest.webmanifest", "style.css", "web.css", "web.js"];
 self.addEventListener('install', function (e) { e.waitUntil(caches.open('app-' + VERSION).then(function (c) { return c.addAll(FILES.map(function (f) { return new Request(f, { cache: 'reload' }); })); }).then(function () { return self.skipWaiting(); })); });
 self.addEventListener('activate', function (e) { e.waitUntil(caches.keys().then(function (k) { return Promise.all(k.filter(function (x) { return x.indexOf('app-') === 0 && x !== 'app-' + VERSION; }).map(function (x) { return caches.delete(x); })); }).then(function () { return self.clients.claim(); })); });
 self.addEventListener('fetch', function (e) {
