@@ -49,6 +49,17 @@ var Logic = (function () {
     if (ci == null && co == null || co && !(ex > 0)) return null;
     return Math.round((co ? co / ex : 0) + (num(r.so) || 0) - (ci || 0) * lend / 1000 - (num(r.si) || 0));
   }
+  // 設定示唆 h（h以上が濃厚）に合わない設定を、割合0にする。h が0なら何もしない
+  function mask(w, h) { return w.map(function (x, i) { return i + 1 >= h ? x : 0; }); }
+  // 設定1〜6の機械割。pays=わかっている値、range=「97.9%〜114.9%」。間がわからなければ推定し、est を付ける
+  function payTable(pays, range) {
+    if (pays) return { v: pays, est: false }; var a = String(range || '').match(/\d+(\.\d+)?(?=%)/g); if (!a || a.length !== 2 || !(+a[1] > +a[0])) return null;
+    return { v: PAY_CURVE.map(function (c) { return +a[0] + (a[1] - a[0]) * c; }), est: true };
+  }
+  // 設定示唆だけから見積もる機械割。残った設定のうち、低い設定ほど多いとみなす
+  function hintPay(v, h) {
+    var s = 0, t = 0; mask(CAUTIOUS, h).forEach(function (w, i) { if (v[i] != null) { s += w; t += w * v[i]; } }); return s ? t / s : null;
+  }
   function expectedDiff(pay, games) { return (pay / 100 - 1) * 3 * games; }
   // 実測値にもっとも近い設定
   function nearest(arr, obs) {
@@ -125,17 +136,17 @@ var Logic = (function () {
     return /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
   }
   function csv(records) {
-    var head = ['日付', 'ホール', '機種', '台番号', '開始', '終了', '開始時回転数', '最終回転数', '自分の回転数', 'ブドウ', '非重複チェリー', '単独BIG', 'チェリーBIG', '単独REG', 'チェリーREG', 'その他カウント', '投資枚数', '獲得枚数', '差枚数', '投資(円)', '回収(円)', '収支(円)', '推定設定', '設定4以上(%)', 'メモ', '狙った根拠', '期待差枚', '運の差枚', '貯玉投資(枚)', '貯玉にした枚数', '貸出(1000円の枚数)', '交換(1枚の円)', '再プレイ手数料(%)', '不明BIG', '不明REG', '打ち手', '交通費(円)', 'その他経費(円)', '経費の内容', '経費を引いた収支(円)', '種別'];
+    var head = ['日付', 'ホール', '機種', '台番号', '開始', '終了', '開始時回転数', '最終回転数', '自分の回転数', 'ブドウ', '非重複チェリー', '単独BIG', 'チェリーBIG', '単独REG', 'チェリーREG', 'その他カウント', '投資枚数', '獲得枚数', '差枚数', '投資(円)', '回収(円)', '収支(円)', '推定設定', '設定4以上(%)', 'メモ', '狙った根拠', '期待差枚', '運の差枚', '貯玉投資(枚)', '貯玉にした枚数', '貸出(1000円の枚数)', '交換(1枚の円)', '再プレイ手数料(%)', '不明BIG', '不明REG', '打ち手', '交通費(円)', 'その他経費(円)', '経費の内容', '経費を引いた収支(円)', '種別', '設定示唆'];
     var rows = records.map(function (r) {
       var m = money(r), mc = machine(r.machine), c = mc ? r.c : {}, k = (r.k || []).filter(function (x) { return x.v > 0; }).map(function (x) { return x.n + ':' + x.v; }).join(' / ');
-      return [r.date, r.hall, r.mn || (mc && mc.name) || r.machine, r.no, r.start, r.end, r.preGames, (r.preGames || 0) + (r.games || 0), r.games, c.grape, c.cherry, c.sBig, c.cBig, c.sReg, c.cReg, k, r.invest, r.payout, m.diff, r.cin, r.cout, m.yen, r.best, r.high, r.memo, r.why, r.ev == null || r.ev === '' ? '' : Math.round(r.ev), r.luck, r.si, r.so, r.lend, r.exch, r.fee, c.uBig, c.uReg, r.whoName, r.tc, r.oc, r.ocn, net(r), r.p ? 'パチンコ' : 'スロット'].map(csvCell).join(',');
+      return [r.date, r.hall, r.mn || (mc && mc.name) || r.machine, r.no, r.start, r.end, r.preGames, (r.preGames || 0) + (r.games || 0), r.games, c.grape, c.cherry, c.sBig, c.cBig, c.sReg, c.cReg, k, r.invest, r.payout, m.diff, r.cin, r.cout, m.yen, r.best, r.high, r.memo, r.why, r.ev == null || r.ev === '' ? '' : Math.round(r.ev), r.luck, r.si, r.so, r.lend, r.exch, r.fee, c.uBig, c.uReg, r.whoName, r.tc, r.oc, r.ocn, net(r), r.p ? 'パチンコ' : 'スロット', r.hintName].map(csvCell).join(',');
     });
     if (records.length && records.every(function (r) { return r.p; })) head = head.map(function (x) { return x.replace(/枚/g, '玉'); });
     else if (records.some(function (r) { return r.p; })) head = head.map(function (x) { return x.replace(/枚/g, '枚・玉'); });
     return '\ufeff' + [head.join(',')].concat(rows).join('\r\n') + '\r\n';
   }
   function notesCsv(notes) {
-    return '\ufeff' + ['日付,時刻,ホール,機種,メモ,写真の枚数'].concat(notes.map(function (n) { return [n.date, n.time, n.hall, n.mn, n.text, (n.photos || []).length].map(csvCell).join(','); })).join('\r\n') + '\r\n';
+    return '\ufeff' + ['日付,時刻,ホール,機種,メモ,写真の枚数,設定示唆'].concat(notes.map(function (n) { return [n.date, n.time, n.hall, n.mn, n.text, (n.photos || []).length, n.hintName].map(csvCell).join(','); })).join('\r\n') + '\r\n';
   }
   // 検索用: 全角/半角、大文字/小文字、ひらがな/カタカナ、記号と長音の違いを無視する
   function norm(s) {
@@ -150,5 +161,5 @@ var Logic = (function () {
     return { lo: Math.floor(lo / st) * st, hi: Math.ceil(hi / st) * st, step: st };
   }
   function hitKey(k, q) { return String(q).split(/[\s\u3000]+/).every(function (w) { return k.indexOf(norm(w)) >= 0; }); } // k は norm 済み
-  return { CAUTIOUS: CAUTIOUS, reverse: reverse, actual: actual, drawn: drawn, saved: saved, sameLend: sameLend, norm: norm, hit: hit, hitKey: hitKey, axis: axis, notesCsv: notesCsv, machine: machine, rest: rest, rates: rates, estimate: estimate, expectedDiff: expectedDiff, nearest: nearest, ownGames: ownGames, anchor: anchor, money: money, cost: cost, net: net, settle: settle, csv: csv, num: num };
+  return { CAUTIOUS: CAUTIOUS, mask: mask, payTable: payTable, hintPay: hintPay, reverse: reverse, actual: actual, drawn: drawn, saved: saved, sameLend: sameLend, norm: norm, hit: hit, hitKey: hitKey, axis: axis, notesCsv: notesCsv, machine: machine, rest: rest, rates: rates, estimate: estimate, expectedDiff: expectedDiff, nearest: nearest, ownGames: ownGames, anchor: anchor, money: money, cost: cost, net: net, settle: settle, csv: csv, num: num };
 })();
