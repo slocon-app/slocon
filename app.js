@@ -2,6 +2,7 @@
 'use strict';
 var N = window.Native || null, $ = function (id) { return document.getElementById(id); };
 var KEYS = ['grape', 'cherry', 'sBig', 'cBig', 'uBig', 'sReg', 'cReg', 'uReg'];
+var PAD = KEYS.slice(2).concat(KEYS.slice(0, 2)); // 画面のボタンの並び。よく押すブドウとチェリーを一番下に置く
 var LABEL = { grape: 'ブドウ', cherry: '非重複チェリー', sBig: '単独BIG', cBig: 'チェリーBIG', uBig: '不明BIG', sReg: '単独REG', cReg: 'チェリーREG', uReg: '不明REG' };
 var DEF = { sec: 4.1, holdBig: 80, holdReg: 35, lend: 46, exch: 20, plend: 250, pexch: 4, vibrate: true, flash: true, cost: true };
 var PK = [['初当り', 0], ['現金1,000円', 3], ['持ち玉', 5]]; // パチンコの稼働で数えるもの（名前と色）
@@ -245,7 +246,7 @@ function hallPrefs() { // 設定画面の「ホール」
       !set.favs.length && h('p', { class: 'note' }, 'まだありません。よく行く店を入れておくと、一番上に出ます。'), h('div', { class: 'gap' }, btn('お気に入りの店を追加', function () { pickHall('', null, function (v) { favSet(v, true); draw(); }); }, 'wide'))]);
   }
 }
-// スロットとパチンコの切り替え。選んだほうは覚えておき、「稼働」と「収支」で共通に使う
+// スロットとパチンコの切り替え。選んだほうは覚えておき、「カウント」と「収支」で共通に使う
 // all=収支の画面だけに出す「合計」。稼働などで使う set.mode は変えずに、set.all で覚える
 function modes(fn, all) {
   var cur = all && set.all ? 't' : set.mode;
@@ -318,7 +319,7 @@ function machField(o) { return pickField({ label: '機種', value: o.value, full
 
 /* ---------- 画面切替 ---------- */
 var tab = 'play', live = null, ctl = null; // ctl=稼働中の操作（小窓から使う）
-var TABS = [['play', '稼働'], ['book', '収支'], ['memo', 'メモ'], ['data', '機種'], ['set', '設定']];
+var TABS = [['play', 'カウント'], ['book', '収支'], ['memo', 'メモ'], ['data', '機種'], ['set', '設定']];
 function go(t) { tab = t; if (t === 'book') bookView = 'cal'; render(); }
 function render() {
   live = ctl = null; var v = $('view'), n = $('nav'); v.textContent = ''; n.textContent = '';
@@ -459,7 +460,7 @@ function viewPlay(v) {
   v.appendChild(h('div', { class: 'scroll' }, spinRow, ui.hold,
     h('div', { class: 'verdict' }, ui.best, ui.high), bars, ui.note, tiles, h('p', { class: 'note' }, '機械割と期待差枚は、低い設定ほど多いとみなして控えめに見積もっています。'),
     h('h2', {}, '実測値と設定ごとの確率'), h('div', { class: 'tw tight' }, h('table', {}, h('thead', {}, h('tr', {}, ['項目', '実測', '設定1', '設定6', '近い設定'].map(function (x) { return h('th', {}, x); }))), ui.tb)), ui.un = h('p', { class: 'note' }), noteBox(r)));
-  ui.keys = {}; v.appendChild(h('div', { class: 'pad' }, KEYS.map(function (k) {
+  ui.keys = {}; v.appendChild(h('div', { class: 'pad' }, PAD.map(function (k) {
     var n = h('b', {}), s = h('small', {}); ui.keys[k] = [n, s];
     return h('button', { type: 'button', class: 'key ' + k, 'aria-label': LABEL[k] + 'を1回数える', onclick: function () { press(k); } }, pics(ART[k]), h('span', {}, LABEL[k]), n, s);
   })));
@@ -1072,7 +1073,7 @@ function viewBook(v) {
       table([bookBy === 'who' ? '打ち手' : bookBy === 'machine' ? '機種' : 'ホール', '稼働', '勝率', '差' + u1, set.unit], gk.sort(function (a, b) { return g[b].y - g[a].y; }).map(function (k) { var o = g[k]; return [k, o.n + '回', o.c ? Math.round(o.w / o.c * 100) + '%' : '—', val(o.dc ? o.d : null, ''), val(o.yc ? o.y : null, '')]; }), true), noCost()]);
   }
   add(box, h('h2', {}, '記録'));
-  if (!inR.length) add(box, h('p', { class: 'sub' }, 'この期間の記録はありません。「稼働」から始めると自動で追加されます。'));
+  if (!inR.length) add(box, h('p', { class: 'sub' }, 'この期間の記録はありません。「カウント」から始めると自動で追加されます。'));
   inR.forEach(function (r) {
     var m = Logic.money(r), a = r.status === 'active', jug = Logic.machine(r.machine), c = jug ? 'BIG ' + bigs(r) + '　REG ' + regs(r) : r.k.filter(function (x) { return x.v; }).map(function (x) { return x.n + ' ' + x.v; }).join('　');
     add(box, h('button', { type: 'button', class: 'rec', onclick: function () { if (a) go('play'); else editSheet(r); } }, h('div', { class: 'row' }, h('span', { class: 'sub num t' }, r.date.slice(bookRange === 'a' ? 2 : 5).replace(/-/g, '/') + '　' + (whoTag(r) && whoTag(r) + '　') + (r.hall || 'ホール未入力')), h('b', { class: 'v' }, a ? '稼働中' : yenOf(r) == null ? h('span', { class: 'sub' }, '収支未入力') : val(yenOf(r), set.unit))),
