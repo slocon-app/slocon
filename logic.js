@@ -90,6 +90,21 @@ var Logic = (function () {
     var until = Math.max(now + (holdSec || 0) * 1000, clock.running ? clock.since : now);
     return { base: g, since: until, running: clock.running };
   }
+  // 状態（通常・CZ・AT中など）ごとの内訳。g=状態ごとのゲーム数。いまの状態（cur）の分は、合計から残りを引いて出す
+  function stGames(total, g, cur) {
+    var left = Math.max(0, total), o = g.map(function (x, i) { if (i === cur) return 0; x = Math.min(Math.max(0, x || 0), left); left -= x; return x; }); o[cur] = left; return o;
+  }
+  // 回数の内訳を合計 v にそろえる。足りない分は1つ目（通常）に足し、多い分は1つ目から引く
+  function stSplit(s, v, n) {
+    var o = [], t = 0, i; for (i = 0; i < n; i++) { o[i] = Math.max(0, Math.round(num(Array.isArray(s) ? s[i] : 0) || 0)); t += o[i]; }
+    o[0] += Math.max(0, v - t); for (i = 0, t -= v; i < n && t > 0; i++) { var d = Math.min(o[i], t); o[i] -= d; t -= d; } return o;
+  }
+  var ST_AT = /AT|ART|RUSH|^ST/i;
+  function stKind(x) { return /中/.test(x) ? null : /CZ/i.test(x) ? /CZ/i : /^(AT|ART|RUSH|ST)|初当り/i.test(x) ? ST_AT : /BIG|REG|ボーナス/i.test(x) ? /ボーナス/ : null; }
+  // その項目を数えたら移る先の状態。なければ -1
+  function stNext(x, names, cur) { var k = stKind(x), t = -1; if (k) names.some(function (n, i) { if (k.test(n)) t = i; return t >= 0; }); return t === cur ? -1 : t; }
+  // その状態で使う項目か。u=選んだもの。なければ、CZはCZ・AT中、初当りはAT中では使わない
+  function stUse(x, u, names, i) { if (Array.isArray(u)) return u[i] !== 0; var t = stNext(x, names, -1); return t < 0 || i !== t && !(/CZ/i.test(x) && ST_AT.test(names[i])); }
   function num(v) { return v === '' || v == null || !isFinite(+v) ? null : +v; }
   // 貯玉から引かれる枚数。手数料は100枚あたりの枚数で、端数は切り上げ
   function drawn(r) { var si = num(r.si) || 0; return Math.ceil(si * (1 + (num(r.fee) || 0) / 100) - 1e-6); }
@@ -161,5 +176,28 @@ var Logic = (function () {
     return { lo: Math.floor(lo / st) * st, hi: Math.ceil(hi / st) * st, step: st };
   }
   function hitKey(k, q) { return String(q).split(/[\s\u3000]+/).every(function (w) { return k.indexOf(norm(w)) >= 0; }); } // k は norm 済み
-  return { CAUTIOUS: CAUTIOUS, mask: mask, payTable: payTable, hintPay: hintPay, reverse: reverse, actual: actual, drawn: drawn, saved: saved, sameLend: sameLend, norm: norm, hit: hit, hitKey: hitKey, axis: axis, notesCsv: notesCsv, machine: machine, rest: rest, rates: rates, estimate: estimate, expectedDiff: expectedDiff, nearest: nearest, ownGames: ownGames, anchor: anchor, money: money, cost: cost, net: net, settle: settle, csv: csv, num: num };
+  // 台番号をそろえる。「205番台」「２０５」はどちらも 205
+  function unitNo(s) { s = String(s == null ? '' : s).normalize('NFKC').trim(); var m = /^\D*(\d{1,6})\D*$/.exec(s); return m ? String(+m[1]) : s.slice(0, 10); }
+  // 台データの1日分。near=出方が一番近い設定（どの設定も同じ割合とみなす）、high=設定4以上の可能性（低い設定ほど多いとみなす）
+  function unitEst(m, d, hint) { return { near: estimate(m, d, mask([1, 1, 1, 1, 1, 1], hint)).best, high: estimate(m, d, mask(CAUTIOUS, hint)).high }; }
+  // 島の列。starts=2列目からの最初の台番号（小さい順）。何列目か（0から）を返す
+  function isle(no, starts) { var n = +no, c = 0; if (!(n >= 0)) return -1; (starts || []).forEach(function (s) { if (n >= s) c++; }); return c; }
+  // 隣どうしの台か。4や9で終わる番号を飛ばす店もあるので、その1つ飛びは隣とみなす（飛ばした番号は一覧にないこと）
+  function beside(a, b) { a = +a; b = +b; return b - a === 1 || b - a === 2 && /[49]$/.test(String(a + 1)); }
+  // 台番号順の一覧 U の中で、hot(番号) の台が3台以上続くところ。[{a, b, all}]（a・b は U の位置、all=列の全台）
+  function runs(U, starts, hot) {
+    var o = [], i = 0, C = U.map(function (n) { return isle(n, starts); }), cut = function (j) { return C[j] !== C[j - 1] || !beside(U[j - 1], U[j]); };
+    while (i < U.length) {
+      if (C[i] < 0 || !hot(U[i])) { i++; continue; } var j = i + 1; while (j < U.length && !cut(j) && hot(U[j])) j++;
+      if (j - i >= 3) o.push({ a: i, b: j - 1, all: !!(starts && starts.length) && C[i - 1] !== C[i] && C[j] !== C[i] }); i = j;
+    }
+    return o;
+  }
+  // まとめて強い順にする。key(x)=グループ名、few=この日数より少ないものは後ろへ。％は回転数の多い日ほど重くみる
+  function trend(list, key, few) {
+    var g = {}, o = []; list.forEach(function (x) { var k = key(x); if (k == null || k === '') return; if (!Object.prototype.hasOwnProperty.call(g, k)) { g[k] = { k: k, list: [], d: {}, w: 0, s: 0, g: 0, b: 0, r: 0 }; o.push(g[k]); } var y = g[k], w = Math.max(x.g, 1); y.list.push(x); y.d[x.date] = 1; y.w += w; y.s += w * x.high; if (!x.nc) { y.g += x.g; y.b += x.b; y.r += x.r; } });
+    o.forEach(function (y) { y.high = y.s / y.w; y.days = Object.keys(y.d).length; y.few = y.days < few; });
+    return o.sort(function (a, b) { return a.few - b.few || b.high - a.high; });
+  }
+  return { stGames: stGames, stSplit: stSplit, stNext: stNext, stUse: stUse, isle: isle, runs: runs, unitNo: unitNo, unitEst: unitEst, trend: trend, CAUTIOUS: CAUTIOUS, mask: mask, payTable: payTable, hintPay: hintPay, reverse: reverse, actual: actual, drawn: drawn, saved: saved, sameLend: sameLend, norm: norm, hit: hit, hitKey: hitKey, axis: axis, notesCsv: notesCsv, machine: machine, rest: rest, rates: rates, estimate: estimate, expectedDiff: expectedDiff, nearest: nearest, ownGames: ownGames, anchor: anchor, money: money, cost: cost, net: net, settle: settle, csv: csv, num: num };
 })();

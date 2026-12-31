@@ -38,8 +38,15 @@ function artOf(n) {
   return x ? [x] : [];
 }
 function pics(a) { return a.map(function (x, i) { return h('i', { class: 'pic p-' + x + (i ? ' l' : ''), 'aria-hidden': 'true' }); }); }
+// 状態の切り替え（通常・CZ・AT中など）。項目の s=状態ごとの回数、u=使う状態（1/0）。記録の st={c:いまの状態, n:名前, g:ゲーム数}
+var STMAX = 4, ST0 = ['通常', 'CZ', 'AT中'];
+function stNames(a) { a = (Array.isArray(a) ? a : []).map(function (x) { return str(x).trim().slice(0, 8); }).filter(function (x, i, b) { return x && b.indexOf(x) === i; }).slice(0, STMAX); return a.length > 1 ? a : ST0.slice(); }
+function stFix(r) { r.k.forEach(function (x) { if (r.st) x.s = Logic.stSplit(x.s, x.v, r.st.n.length); else delete x.s; }); }
+function stInit(r) { var o = !r.p && !Logic.machine(r.machine) && Object.prototype.hasOwnProperty.call(set.states, r.machine) && set.states[r.machine]; r.st = o && o.on ? { c: 0, n: o.n.slice(), g: o.n.map(function () { return 0; }) } : null; stFix(r); }
+function stG(r) { return Logic.stGames(own(r), r.st.g, r.st.c); }
+function counterSet(k) { return k.map(function (x) { var y = { n: x.n, c: x.c }; if (x.u) y.u = x.u; return y; }); }
 function paint(a) { // 項目の形をそろえ、色のない項目に重ならない色を付ける
-  a = a.map(function (x) { return { n: str(x.n).trim().slice(0, 20), v: int(x.v, 0), c: typeof x.c === 'number' && COLORS[x.c] ? x.c : -1 }; }).filter(function (x) { return x.n; }).slice(0, KMAX);
+  a = a.map(function (x) { var y = { n: str(x.n).trim().slice(0, 20), v: int(x.v, 0), c: typeof x.c === 'number' && COLORS[x.c] ? x.c : -1 }; if (Array.isArray(x.s)) y.s = x.s.slice(0, STMAX); if (Array.isArray(x.u)) y.u = x.u.slice(0, STMAX).map(function (z) { return z ? 1 : 0; }); return y; }).filter(function (x) { return x.n; }).slice(0, KMAX);
   var used = a.map(function (x) { return x.c; });
   a.forEach(function (x) { if (x.c >= 0) return; var c = hue(x.n), i; if (used.indexOf(c) >= 0) for (i = 0; i < COLORS.length; i++) if (used.indexOf(i) < 0) { c = i; break; } x.c = c; used.push(c); });
   return a;
@@ -57,7 +64,9 @@ function normSet(s) {
   o.whys = (Array.isArray(s.whys) ? s.whys : []).map(function (x) { return str(x).trim().slice(0, 20); }).filter(function (x, i, a) { return x && WHY.indexOf(x) < 0 && a.indexOf(x) === i; }).slice(0, 12);
   o.unit = str(s.unit).trim().slice(0, 6) || '円'; o.rates = []; (Array.isArray(s.rates) ? s.rates : []).forEach(function (x) { x = obj(x); var h = str(x.hall).trim(), l = Logic.num(x.lend), e = Logic.num(x.exch), q = Logic.num(x.fee); if (h && l > 0 && e != null && e >= 0 && o.rates.length < 500 && !o.rates.some(function (y) { return y.hall === h && !!y.p === (x.p === true) && Logic.sameLend(y.lend, l); })) o.rates.push({ hall: h, lend: l, exch: e, fee: q > 0 ? Math.min(q, 100) : 0, p: x.p === true }); });
   o.kinds = {}; ['s', 'p'].forEach(function (k) { var a = obj(s.kinds)[k]; o.kinds[k] = (Array.isArray(a) ? a : []).map(kindNum).filter(function (x, i, b) { return x && LK[k].indexOf(x) < 0 && b.indexOf(x) === i; }).slice(0, 30); });
-  o.counters = {}; Object.keys(obj(s.counters)).slice(0, 600).forEach(function (k) { var a = s.counters[k]; if (okMachine(k) && Array.isArray(a)) a = paint(a.map(function (x) { return typeof x === 'string' ? { n: x } : obj(x); })); if (a.length) o.counters[k] = a.map(function (x) { return { n: x.n, c: x.c }; }); });
+  o.isles = {}; Object.keys(obj(s.isles)).slice(0, 300).forEach(function (k) { var a = s.isles[k]; if (/.\|\w+$/.test(k) && Array.isArray(a)) a = a.map(Number).filter(function (x, i, b) { return x > 0 && x < 1e6 && x % 1 === 0 && b.indexOf(x) === i; }).sort(function (x, y) { return x - y; }).slice(0, 60); else return; if (a.length) o.isles[k] = a; }); // 島の列（「ホール|機種」ごと、2列目からの最初の台番号）
+  o.counters = {}; Object.keys(obj(s.counters)).slice(0, 600).forEach(function (k) { var a = s.counters[k]; if (okMachine(k) && Array.isArray(a)) a = paint(a.map(function (x) { return typeof x === 'string' ? { n: x } : obj(x); })); if (a.length) o.counters[k] = counterSet(a); });
+  o.states = {}; Object.keys(obj(s.states)).slice(0, 600).forEach(function (k) { var a = obj(s.states[k]); if (okMachine(k)) o.states[k] = { on: a.on === true, a: a.a !== false, n: stNames(a.n) }; });
   return o;
 }
 /* ---------- 機種とホール ---------- */
@@ -99,6 +108,7 @@ function normRec(r) {
   KEYS.forEach(function (k) { o.c[k] = int(c[k], 0); });
   o.k = o.p ? PK.map(function (x) { var y = (Array.isArray(r.k) ? r.k.map(obj) : []).filter(function (z) { return z.n === x[0]; })[0]; return { n: x[0], v: int(y && y.v, 0), c: x[1] }; }) : Logic.machine(r.machine) ? [] : Array.isArray(r.k) ? paint(r.k.map(obj)) : counters(r.machine);
   ['invest', 'payout', 'diff', 'lend', 'exch', 'cin', 'cout', 'ev', 'si', 'so', 'fee', 'tc', 'oc'].forEach(function (k) { var v = Logic.num(r[k]); o[k] = v == null ? '' : v; }); o.ocn = str(r.ocn).trim().slice(0, 40); o.who = /^[a-z0-9]{4,20}$/.test(str(r.who)) ? r.who : ''; if (o.p) { if (!(o.lend > 0)) o.lend = DEF.plend; if (o.exch === '') o.exch = DEF.pexch; }
+  var sx = obj(r.st); o.st = null; if (!o.p && !Logic.machine(o.machine) && Array.isArray(sx.n)) { var sn = stNames(sx.n); o.st = { n: sn, c: int(sx.c, 0) < sn.length ? int(sx.c, 0) : 0, g: sn.map(function (x, i) { return int((Array.isArray(sx.g) ? sx.g : [])[i], 0); }) }; } stFix(o);
   o.sk = str(r.sk); var sa = obj(r.sa); o.sa = sa.id && Logic.num(sa.n) != null && Logic.num(sa.q) != null ? { id: str(sa.id), n: +sa.n, q: +sa.q, l: Logic.num(sa.l) || Logic.num(o.lend) || (o.p ? DEF.plend : DEF.lend) } : null;
   if (o.status === 'active') { o.clock = { base: +ck.base || 0, since: +ck.since || Date.now(), running: !!ck.running }; o.log = Array.isArray(r.log) ? r.log.filter(function (l) { return l && (KEYS.indexOf(l.k) >= 0 || !!o.k[l.k]); }).slice(-300) : []; }
   return o;
@@ -128,6 +138,7 @@ function theme() { var t = THEMES[set.theme]; document.documentElement.setAttrib
 theme();
 var settles = {}; (function (s) { Object.keys(s).forEach(function (d) { var x = normSettle(d, s[d]); if (x) settles[d] = x; }); })(obj(load('settle', {})));
 var loadedM = load('moves', []), moves = (Array.isArray(loadedM) ? loadedM : []).map(normMove).filter(Boolean); (function (s) { if (Object.keys(settles).filter(function (d) { return moveOld(d, s[d]); }).length) { saveMoves(); store('settle', settles); } })(obj(load('settle', {})));
+var loadedU = load('units', []), units = (Array.isArray(loadedU) ? loadedU : []).map(normUnit).filter(Boolean);
 function saveNotes() { store('notes', notes); }
 function saveRecs() { store('records', recs); }
 function active() { return recs.filter(function (r) { return r.status === 'active'; })[0] || null; }
@@ -333,8 +344,8 @@ function render() {
 }
 // 横向きの稼働画面だけ、ボタン中心の表示にする。画面自体の向きも見るのは、縦向きでキーボードが出ただけのときに切り替えないため
 var wide = false; function layout() {
-  var w = tab === 'play' && !!active() && innerWidth > innerHeight && (N && N.turned ? N.turned() : screen.width > screen.height);
-  document.body.classList.toggle('land', w); document.body.classList.toggle('mini', !w && set.mini && tab === 'play' && !!active()); if (w !== wide) { wide = w; if (N && N.fullscreen) N.fullscreen(w); }
+  var t = innerWidth > innerHeight && (N && N.turned ? N.turned() : screen.width > screen.height), w = t && tab === 'play' && !!active(), um = t && innerHeight < 520 && tab === 'memo' && memoTab === 'unit' && ud.v === 'map'; // um=色の表だけを大きく出す
+  document.body.classList.toggle('umap', um); document.body.classList.toggle('land', w); document.body.classList.toggle('mini', !w && set.mini && tab === 'play' && !!active()); w = w || um; if (w !== wide) { wide = w; if (N && N.fullscreen) N.fullscreen(w); }
 }
 window.addEventListener('resize', layout); if (screen.orientation && screen.orientation.addEventListener) screen.orientation.addEventListener('change', layout);
 
@@ -398,7 +409,7 @@ function viewStart(v) {
     if ((pb == null) !== (pr == null)) return toast('BIG回数とREG回数は両方入力してください');
     if ((pb || 0) + (pr || 0) > pre) return toast('ボーナス回数が回転数より多くなっています');
     if (m.bad()) return toast(m.bad());
-    var r = normRec(Object.assign({ status: 'active', p: P, date: f.date.input.value, who: wf.get(), hall: f.hall.input.value, machine: f.machine.input.value, mn: last.mn, no: f.no.input.value.trim(), why: why.get(), start: hm(), preGames: pre, preBig: pb, preReg: pr, clock: { base: 0, since: Date.now(), running: !P } }, m.get()));
+    var r = normRec(Object.assign({ status: 'active', p: P, date: f.date.input.value, who: wf.get(), hall: f.hall.input.value, machine: f.machine.input.value, mn: last.mn, no: f.no.input.value.trim(), why: why.get(), start: hm(), preGames: pre, preBig: pb, preReg: pr, clock: { base: 0, since: Date.now(), running: !P } }, m.get())); stInit(r);
     recs.push(r); saveRecs(); buzz(30); render();
   }
   v.appendChild(h('div', { class: 'scroll' }, modes(), h('h1', {}, '稼働を始める'),
@@ -421,14 +432,18 @@ function viewPlay(v) {
     var bonus = !any && k !== 'grape' && k !== 'cherry', before = null;
     if (bonus) { var hold = /Big/.test(k) ? set.holdBig : set.holdReg; if (hold && r.clock.running) { before = r.clock; reclock(r, hold); } }
     else if (r.clock.running && r.clock.since > Date.now()) resume(); // 小役を数えた＝通常時に戻っている
-    if (any) r.k[k].v++; else r.c[k]++; r.log.push({ k: k, clock: before }); if (r.log.length > 300) r.log.shift(); buzz(bonus ? 45 : 18); saveRecs(); draw(true);
+    var S = any && r.st, e = { k: k, clock: before }, to = -1;
+    if (S) { if (!Logic.stUse(r.k[k].n, r.k[k].u, S.n, S.c)) return; S.g = stG(r); e.s = S.c; e.g = S.g[S.c]; r.k[k].s[S.c]++; if (stAuto(r)) to = Logic.stNext(r.k[k].n, S.n, S.c); if (to >= 0) { e.a = to; e.t = own(r); S.c = to; toast('「' + S.n[to] + '」に切り替えました'); } }
+    if (any) r.k[k].v++; else r.c[k]++; r.log.push(e); if (r.log.length > 300) r.log.shift(); buzz(bonus ? 45 : 18); saveRecs(); draw(true);
     flash(any ? COLORS[r.k[k].c][1] : getComputedStyle(document.documentElement).getPropertyValue('--' + (bonus ? /Big/.test(k) ? 'kbig' : 'kreg' : k)).trim());
   }
   function undo() {
     var l = r.log.pop(); if (!l) return toast('取り消せる操作がありません');
-    if (any) { if (r.k[l.k]) r.k[l.k].v = Math.max(0, r.k[l.k].v - 1); } else r.c[l.k] = Math.max(0, r.c[l.k] - 1);
+    var S = any && r.st, x = any && r.k[l.k];
+    if (S && x) { var q = l.s || 0; if (x.s[q]) x.s[q]--; if (l.a != null && S.c === l.a) { S.g = stG(r); var d = Math.min(Math.max(0, own(r) - l.t), S.g[l.a]); S.g[l.a] -= d; S.g[q] += d; S.c = q; } }
+    if (any) { if (x) x.v = Math.max(0, x.v - 1); if (S) stFix(r); } else r.c[l.k] = Math.max(0, r.c[l.k] - 1);
     if (l.clock && r.clock.running && l.clock.running) r.clock = l.clock;
-    saveRecs(); draw(true); toast((any ? (r.k[l.k] || {}).n : LABEL[l.k]) + 'を1回取り消しました');
+    saveRecs(); draw(true); toast((S ? S.n[l.s || 0] + 'の' : '') + (any ? (r.k[l.k] || {}).n : LABEL[l.k]) + 'を1回取り消しました');
   }
   function resume() { r.clock = { base: Logic.ownGames(r.clock, Date.now(), set.sec), since: Date.now(), running: true }; saveRecs(); draw(true); }
   function toggle() {
@@ -437,7 +452,10 @@ function viewPlay(v) {
     else r.clock = { base: r.clock.base, since: Date.now(), running: true };
     saveRecs(); draw(true); keepOn();
   }
-  ctl = { r: r, any: any, press: press, undo: undo, run: function () { if (r.clock.running && r.clock.since > Date.now()) resume(); else toggle(); } };
+  function state(i) { // 状態のボタン。いまの状態をもう一度押すと、その状態の数字を直せる
+    var S = r.st; if (!S || !S.n[i]) return; if (S.c === i) return stEdit(r); S.g = stG(r); S.c = i; buzz(18); saveRecs(); draw(true);
+  }
+  ctl = { r: r, any: any, state: function (i) { if (r.st && r.st.c !== i) state(i); }, press: press, undo: undo, run: function () { if (r.clock.running && r.clock.since > Date.now()) resume(); else toggle(); } };
   v.appendChild(h('div', { class: 'vid' }, h('p', {}, '動画の小さな画面を、ここに重ねて置けます')));
   ui.name = h('b', {}, r.mn);
   v.appendChild(h('div', { class: 'top' }, h('div', { class: 'grow' }, ui.name, h('div', { class: 'sub' }, [r.who && whoName(r.who), r.hall, r.no && r.no + '番台', r.start + '〜'].filter(Boolean).join('　'))), btn('入力・修正', function () { editSheet(r); }), btn('終了', function () { endSheet(r); }, 'main')));
@@ -446,12 +464,14 @@ function viewPlay(v) {
   // 横向き用の1行バー（縦向きでは隠れている）
   ui.lspin = h('strong', {}); ui.l1 = h('b', {}, r.mn); ui.l2 = h('span', {}, r.hall || ''); ui.lplay = h('button', { type: 'button', class: 'btn', onclick: toggle }); ui.lres = btn('再開', resume, 'main'); ui.lres.style.display = 'none';
   v.appendChild(h('div', { class: 'strip' }, h('button', { type: 'button', class: 'lspin', 'aria-label': '回転数を修正', onclick: function () { spinSheet(r); } }, ui.lspin, h('small', {}, '回転')), h('div', { class: 'info' }, ui.l1, ui.l2), ui.lres, btn('1つ戻す', undo), ui.lplay, btn('元の表示', function () { setMini(false); }, 'unmini'), btn('入力・修正', function () { editSheet(r); }, 'opt2'), btn('終了', function () { endSheet(r); }, 'main fin')));
-  spinRow = [spinRow, h('div', { class: 'gap' }, btn('動画を見ながら数える', videoSheet, 'wide'))];
+  if (any && r.st) { ui.tab = h('div', { class: 'tw tight stt' }); spinRow = [spinRow, h('div', { class: 'grid2 gap' }, btn('切り替え忘れを直す', function () { stMove(r); }, 'low'), btn('動画を見ながら数える', videoSheet, 'low')), h('div', { class: 'gap' }, ui.tab)]; }
+  else spinRow = [spinRow, h('div', { class: 'gap' }, btn('動画を見ながら数える', videoSheet, 'wide'))];
   if (any) {
     ui.keys = []; var mk = r.p ? {} : marks(r.machine);
     if (r.p) { ui.pr = h('b', {}); ui.ph = h('b', {}); }
-    v.appendChild(h('div', { class: 'scroll' }, spinRow, r.p ? [h('div', { class: 'tiles two' }, h('div', { class: 'tile' }, h('small', {}, '1,000円あたり'), ui.pr), h('div', { class: 'tile' }, h('small', {}, '初当り確率'), ui.ph)), h('p', { class: 'note' }, (mach(r.machine).prob ? 'この機種の大当り確率は ' + mach(r.machine).prob + (mach(r.machine).sets ? '（設定1〜6）。1日の回転数では、初当りの回数から設定はほとんど見分けられません。' : '。') : '') + '1,000円ぶん打つたびに「現金」か「持ち玉」（' + fmt(r.lend) + '玉）を1回押すと、よく回る台かがわかります。')] : h('div', { class: 'gap' }, btn('カウンターの項目と色を変える', function () { keySheet(r.machine); }, 'wide')), r.k.some(function (x) { return mk[x.n]; }) && h('p', { class: 'note' }, '★は設定差があるとされる項目です。'), noteBox(r)));
-    v.appendChild(h('div', { class: 'pad any' + (r.k.length > 6 ? ' r3' : '') }, r.k.map(function (x, i) { var n = h('b', {}), s = h('small', {}); ui.keys.push([n, s]); return h('button', { type: 'button', class: 'key any' + (/BIG(?!中)/.test(x.n) ? ' gold' : ''), style: 'grid-column:span ' + span(i, r.k.length) + ';--kc:' + COLORS[x.c][1], 'aria-label': x.n + 'を1回数える', onclick: function () { press(i); } }, r.p ? null : pics(artOf(x.n)), h('span', {}, (mk[x.n] ? '★' : '') + x.n), n, s); })));
+    v.appendChild(h('div', { class: 'scroll' }, spinRow, r.p ? [h('div', { class: 'tiles two' }, h('div', { class: 'tile' }, h('small', {}, '1,000円あたり'), ui.pr), h('div', { class: 'tile' }, h('small', {}, '初当り確率'), ui.ph)), h('p', { class: 'note' }, (mach(r.machine).prob ? 'この機種の大当り確率は ' + mach(r.machine).prob + (mach(r.machine).sets ? '（設定1〜6）。1日の回転数では、初当りの回数から設定はほとんど見分けられません。' : '。') : '') + '1,000円ぶん打つたびに「現金」か「持ち玉」（' + fmt(r.lend) + '玉）を1回押すと、よく回る台かがわかります。')] : h('div', { class: 'gap' }, btn('カウンターの項目と色を変える', function () { keySheet(r.machine); }, 'wide'), h('div', { class: 'gap' }, btn(r.st ? '状態の分け方を変える' : '状態（CZ・AT中など）を分けて数える', function () { stSheet(r.machine); }, 'wide'))), r.k.some(function (x) { return mk[x.n]; }) && h('p', { class: 'note' }, '★は設定差があるとされる項目です。'), noteBox(r)));
+    if (r.st) { ui.st = r.st.n.map(function (x, i) { var g = h('small', {}); return { g: g, b: h('button', { type: 'button', class: 's' + i, onclick: function () { state(i); } }, h('b', {}, x), g) }; }); ui.stw = h('div', { class: 'stw' }, h('div', { class: 'sts', role: 'group', 'aria-label': 'いまの状態', style: '--n:' + r.st.n.length }, ui.st.map(function (x) { return x.b; }))); v.appendChild(ui.stw); }
+    v.appendChild(h('div', { class: 'pad any' + (r.k.length > 6 ? ' r3' : '') }, r.k.map(function (x, i) { var n = h('b', {}), s = h('small', {}); var kb = h('button', { type: 'button', class: 'key any' + (/BIG(?!中)/.test(x.n) ? ' gold' : ''), style: 'grid-column:span ' + span(i, r.k.length) + ';--kc:' + COLORS[x.c][1], 'aria-label': x.n + 'を1回数える', onclick: function () { press(i); } }, r.p ? null : pics(artOf(x.n)), h('span', {}, (mk[x.n] ? '★' : '') + x.n), n, s); ui.keys.push([n, s, kb]); return kb; })));
     live = drawAny; drawAny(true); return;
   }
   ui.holdT = h('span', { class: 'num' }); ui.hold = h('div', { class: 'hold' }, ui.holdT, btn('再開', resume));
@@ -474,7 +494,10 @@ function viewPlay(v) {
     ui.play.textContent = r.clock.running ? '一時停止' : '再開'; ui.play.className = 'play' + (r.clock.running ? '' : ' off');
     ui.lspin.textContent = ui.spin.textContent; ui.lplay.textContent = ui.play.textContent; ui.lplay.className = 'btn' + (r.clock.running ? '' : ' main');
   }
-  function drawAny(force) { var G = own(r); if (force !== true && G === shown) return; shown = G; drawSpin(G); if (hintLine) hintLine(); r.k.forEach(function (x, i) { ui.keys[i][0].textContent = x.v; ui.keys[i][1].textContent = !r.p || !i ? rate(G, x.v) : i === 1 ? fmt(x.v * 1000) + '円' : fmt(x.v * r.lend) + '玉'; }); if (r.p) { var t = r.k[1].v + r.k[2].v; ui.pr.textContent = t && G ? (G / t).toFixed(1) + '回転' : '—'; ui.ph.textContent = rate(G, r.k[0].v); } }
+  function drawAny(force) { var G = own(r); if (force !== true && G === shown) return; shown = G; drawSpin(G); if (hintLine) hintLine();
+    if (r.st) { var S = r.st, sg = stG(r); ui.stw.className = 'stw c' + S.c; ui.tab.className = 'tw tight stt c' + S.c; ui.tab.textContent = ''; ui.tab.appendChild(stTable(r)); ui.st.forEach(function (x, i) { x.g.textContent = fmt(sg[i]) + 'G'; x.b.setAttribute('aria-pressed', String(i === S.c)); });
+      return r.k.forEach(function (x, i) { var on = Logic.stUse(x.n, x.u, S.n, S.c), y = ui.keys[i]; y[2].disabled = !on; y[2].classList.toggle('offk', !on); y[0].textContent = on ? x.s[S.c] : '使わない'; y[1].textContent = on ? rate(sg[S.c], x.s[S.c]) : ''; }); }
+    r.k.forEach(function (x, i) { ui.keys[i][0].textContent = x.v; ui.keys[i][1].textContent = !r.p || !i ? rate(G, x.v) : i === 1 ? fmt(x.v * 1000) + '円' : fmt(x.v * r.lend) + '玉'; }); if (r.p) { var t = r.k[1].v + r.k[2].v; ui.pr.textContent = t && G ? (G / t).toFixed(1) + '回転' : '—'; ui.ph.textContent = rate(G, r.k[0].v); } }
   function draw(force) {
     if (any) return drawAny(force);
     var now = Date.now(), G = own(r), wait = r.clock.running ? Math.ceil((r.clock.since - now) / 1000) : 0;
@@ -504,6 +527,55 @@ function viewPlay(v) {
   }
   live = draw; draw(true);
 }
+/* ---------- 状態の切り替え（通常・CZ・AT中など） ---------- */
+function stAuto(r) { var o = set.states[r.machine]; return !o || o.a; }
+function stTable(r) { // 状態ごとの一覧。いまの状態の列に色を付ける
+  var S = r.st, g = stG(r), T = own(r), act = r.status === 'active', two = function (n, G) { return [String(n), h('small', {}, rate(G, n))]; };
+  return h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, '項目'), S.n.map(function (x, i) { return h('th', { class: act && i === S.c ? 'cur' : null }, x); }), h('th', {}, '合計'))), h('tbody', {},
+    r.k.map(function (x) { return h('tr', {}, h('td', {}, x.n), S.n.map(function (y, i) { return h('td', { class: act && i === S.c ? 'cur' : null }, x.s[i] || Logic.stUse(x.n, x.u, S.n, i) ? two(x.s[i], g[i]) : '・'); }), h('td', {}, two(x.v, T))); }),
+    h('tr', {}, h('td', {}, 'ゲーム数'), S.n.map(function (y, i) { return h('td', { class: act && i === S.c ? 'cur' : null }, fmt(g[i])); }), h('td', {}, fmt(T)))));
+}
+function stEdit(r) { // いまの状態のゲーム数と回数を直す
+  var S = r.st, c = S.c, g0 = stG(r)[c], g = field({ label: 'ゲーム数', type: 'number', min: 0, value: g0, full: true }), L = r.k.filter(function (x) { return x.s[c] || Logic.stUse(x.n, x.u, S.n, c); }).map(function (x) { var f = field({ label: x.n, type: 'number', min: 0, value: x.s[c] }); f.x = x; return f; });
+  sheet('「' + S.n[c] + '」の数字を直す', [h('div', { class: 'grid2' }, g, L), h('p', { class: 'note' }, 'ゲーム数を変えると、全体の回転数も同じ分だけ変わります。')], btn('この数字にする', function () {
+    var n = int(g.input.value, 0), all = own(r), now = stG(r); S.g = now; if (n !== g0) r.clock = { base: all - now[c] + n, since: Math.max(Date.now(), r.clock.running ? r.clock.since : 0), running: r.clock.running };
+    L.forEach(function (f) { var v = int(f.input.value, 0); f.x.v += v - f.x.s[c]; f.x.s[c] = v; }); r.log = []; saveRecs(); close(); stay(); toast('直しました');
+  }, 'main'));
+}
+function stMove(r, n, to, gv) { // 直前に数えた分を、別の状態へ移す。最後に数えた状態の続きだけが対象
+  var S = r.st, from = r.log.length ? r.log[r.log.length - 1].s || 0 : S.c, a = [], i; for (i = r.log.length - 1; i >= 0 && (r.log[i].s || 0) === from && r.k[r.log[i].k]; i--) a.unshift(r.log[i]);
+  n = n || 3; if (to == null || to === from) to = S.c !== from ? S.c : from === S.n.length - 1 ? 0 : S.n.length - 1;
+  var q = a.slice(-n), G = stG(r), bad = q.filter(function (l) { return !Logic.stUse(r.k[l.k].n, r.k[l.k].u, S.n, to); })[0], g = field({ label: '一緒に移すゲーム数', type: 'number', min: 0, value: gv != null ? gv : q.length && q[0].g != null ? Math.min(G[from], Math.max(0, G[from] - q[0].g)) : 0, full: true }), cnt = {};
+  q.forEach(function (l) { var x = r.k[l.k].n; cnt[x] = (cnt[x] || 0) + 1; });
+  sheet('切り替え忘れを直す', !q.length ? h('p', {}, 'まだ数えた分がありません。数えたあとに、直前の分を別の状態へ移せます。') : [h('p', { class: 'sub' }, '「' + S.n[from] + '」で数えた分を、正しい状態に移します。'),
+    h('h3', {}, '直前の何回を移しますか'), segBtnsOf([1, 3, 5, 10], n, function (x) { return x + '回'; }, function (x) { stMove(r, x, to); }),
+    h('h3', {}, 'どこに移しますか'), segBtnsOf(S.n.map(function (x, i) { return i; }).filter(function (i) { return i !== from; }), to, function (i) { return S.n[i]; }, function (i) { stMove(r, n, i, g.input.value); }),
+    h('p', { class: 'gap' }, bad ? '「' + r.k[bad.k].n + '」は「' + S.n[to] + '」では使わない項目なので移せません。' : ['移す分：', h('b', {}, Object.keys(cnt).map(function (x) { return x + ' ' + cnt[x] + '回'; }).join('、'))], q.length < n && !bad ? '（続けて数えたのは' + q.length + '回です）' : ''), g, h('p', { class: 'note' }, '最初の1回を数えてからのゲーム数が入っています。違うときは直してください。')], q.length && !bad ? btn('「' + S.n[to] + '」に移す', function () {
+    var G = stG(r), d = Math.min(G[from], int(g.input.value, 0)), b = q[0].g; q.forEach(function (l) { var x = r.k[l.k]; if (x.s[from]) { x.s[from]--; x.s[to]++; } l.s = to; l.g = G[to] + (b != null && l.g != null ? Math.min(d, Math.max(0, l.g - b)) : 0); delete l.a; });
+    G[from] -= d; G[to] += d; S.g = G; if (S.c === from) S.c = to; saveRecs(); close(); stay(); toast(q.length + '回と' + fmt(d) + 'Gを「' + S.n[to] + '」に移しました');
+  }, 'main') : btn('閉じる', close));
+}
+function segBtnsOf(L, cur, name, fn) { return h('div', { class: 'pks', style: '--n:' + L.length }, L.map(function (x) { return h('button', { type: 'button', 'aria-pressed': String(x === cur), onclick: function () { fn(x); } }, name(x)); })); }
+function stSheet(id) { // 機種ごとの、状態の名前と使う項目
+  var a = active(), r = a && a.machine === id ? a : null, o = set.states[id] || { on: false, a: true, n: ST0.slice() }, names = r && r.st ? r.st.n : o.n, K = (r ? r.k : counters(id)).map(function (x) { return { n: x.n, u: [0, 1, 2, 3].map(function (i) { return i < names.length ? Logic.stUse(x.n, x.u, names, i) ? 1 : 0 : 1; }), t: !!x.u }; });
+  var F = [0, 1, 2, 3].map(function (i) { var f = field({ label: (i + 1) + 'つ目' + (i > 1 ? '（空欄なら使わない）' : ''), ph: i === 3 ? '高確など' : '', value: names[i] || '' }); f.input.maxLength = 8; f.input.addEventListener('input', show); return f; }), auto = check('CZ・初当りを数えたら、状態も自動で切り替える', o.a), box = h('div', { class: 'sum' });
+  function show() { box.textContent = ''; K.forEach(function (x) { box.appendChild(h('div', { class: 'stu' }, h('span', {}, x.n), F.map(function (f, i) { var t = f.input.value.trim(); return t && h('button', { type: 'button', 'aria-pressed': String(!!x.u[i]), 'aria-label': x.n + 'を' + t + 'で使う', onclick: function () { x.u[i] = x.u[i] ? 0 : 1; x.t = true; show(); } }, t); }))); }); }
+  show();
+  function save(on) {
+    var keep = [], n = []; F.forEach(function (f, i) { var t = f.input.value.trim(); if (t) { keep.push(i); n.push(t); } });
+    if (on) { if (!F[0].input.value.trim() || n.length < 2) return toast('1つ目と、ほかに1つ以上の名前を入れてください'); if (n.some(function (x, i) { return n.indexOf(x) !== i; })) return toast('同じ名前の状態があります'); if (K.some(function (x) { return keep.every(function (i) { return !x.u[i]; }); })) return toast('どの状態でも使わない項目があります。1つ以上選んでください'); }
+    else n = o.n;
+    var useOf = function (x) { var y = K.filter(function (z) { return z.n === x.n; })[0]; if (on && y && y.t) x.u = keep.map(function (i) { return y.u[i]; }); };
+    set.states[id] = { on: on, a: auto.input.checked, n: n }; var c = counters(id); c.forEach(useOf); if (on) set.counters[id] = counterSet(c); store('settings', set);
+    if (r) {
+      if (!on) { r.st = null; stFix(r); } else if (!r.st) { stInit(r); r.k.forEach(useOf); }
+      else { var G = stG(r), S = r.st, mv = function (v) { var w = keep.map(function (i) { return v[i] || 0; }); v.forEach(function (x, i) { if (keep.indexOf(i) < 0) w[0] += x || 0; }); return w; }; r.k.forEach(function (x) { x.s = mv(x.s); useOf(x); }); S.g = mv(G); S.c = Math.max(0, keep.indexOf(S.c)); S.n = n; stFix(r); }
+      r.log = []; saveRecs();
+    }
+    close(); stay(); toast(on ? '状態を分けて数えます' : '状態を分けずに数えます');
+  }
+  sheet('状態を分けて数える', [h('p', { class: 'note' }, mach(id, r && r.mn).name + ' の設定として覚えます。カウンターの上に切り替えボタンが出て、回数と確率を状態ごとに数えます。'), h('h3', {}, '状態の名前'), h('div', { class: 'grid2' }, F), auto, h('h3', {}, '状態ごとに使う項目'), box, r && !r.st && h('p', { class: 'note' }, 'ここまでに数えた分は「' + names[0] + '」に入ります。'), r && r.st && h('p', { class: 'note' }, '名前を消した状態の分は、1つ目の状態に足します。「分けない」にすると、内訳は消えて合計だけが残ります。')], [o.on && btn('分けない', function () { save(false); }), btn('この形で数える', function () { save(true); }, 'main')]);
+}
 /* ---------- 動画を見ながら数える ---------- */
 function setMini(on) { set.mini = on; store('settings', set); render(); }
 function videoSheet() {
@@ -515,10 +587,11 @@ function videoSheet() {
 // 小窓（FloatPad.java）から呼ばれる。a=操作、i=ボタンの番号。今の状態を返す
 window.floatDo = function (a, i) {
   if (!ctl || active() !== ctl.r) return null;
-  if (a === 'press') { var k = ctl.any ? i : KEYS[i]; if (ctl.any ? ctl.r.k[k] : k) ctl.press(k); } else if (a === 'undo') ctl.undo(); else if (a === 'run' && !ctl.r.p) ctl.run();
+  if (a === 'press') { var k = ctl.any ? i : KEYS[i]; if (ctl.any ? ctl.r.k[k] : k) ctl.press(k); } else if (a === 'state') ctl.state(i); else if (a === 'undo') ctl.undo(); else if (a === 'run' && !ctl.r.p) ctl.run();
   var r = ctl.r, cs = getComputedStyle(document.documentElement), c = function (n) { var v = cs.getPropertyValue('--' + n).trim(); return v.length === 4 ? '#' + v[1] + v[1] + v[2] + v[2] + v[3] + v[3] : v; }, w = r.clock.running ? Math.ceil((r.clock.since - Date.now()) / 1000) : 0;
-  return { spin: fmt(r.p ? own(r) : r.preGames + own(r)), run: r.clock.running, wait: Math.max(0, w), timer: !r.p, bg: c('bg'), ink: c('ink'), btn: c('btn'),
-    keys: ctl.any ? r.k.map(function (x) { return { n: x.n, v: x.v, c: COLORS[x.c][1], m: false, g: /BIG(?!中)/.test(x.n), d: false }; }) : KEYS.map(function (k) { var g = k === 'grape' || k === 'cherry'; return { n: k === 'cherry' ? 'チェリー' : LABEL[k], v: r.c[k], c: c(g ? k : /Big/.test(k) ? 'kbig' : 'kreg'), m: g, g: /Big/.test(k), d: k[0] === 'u' }; }) };
+  var S = ctl.any && r.st, sg = S && stG(r);
+  return { cur: S ? S.c : 0, states: S ? S.n.map(function (x, i) { return { n: x, g: fmt(sg[i]) + 'G', c: i ? c('st' + i) : c('inv'), f: i ? c('sf' + i) : c('oninv') }; }) : [], spin: fmt(r.p ? own(r) : r.preGames + own(r)), run: r.clock.running, wait: Math.max(0, w), timer: !r.p, bg: c('bg'), ink: c('ink'), btn: c('btn'),
+    keys: ctl.any ? r.k.map(function (x) { return { n: x.n, v: S ? x.s[S.c] : x.v, off: !!S && !Logic.stUse(x.n, x.u, S.n, S.c), c: COLORS[x.c][1], m: false, g: /BIG(?!中)/.test(x.n), d: false }; }) : KEYS.map(function (k) { var g = k === 'grape' || k === 'cherry'; return { n: k === 'cherry' ? 'チェリー' : LABEL[k], v: r.c[k], c: c(g ? k : /Big/.test(k) ? 'kbig' : 'kreg'), m: g, g: /Big/.test(k), d: k[0] === 'u' }; }) };
 };
 // 許可がオンにならないまま戻ったときの案内。ストア以外から入れたアプリは、Android が最初に止めることがある
 function floatHelp() {
@@ -539,7 +612,7 @@ var IDEAS = ['チェリー', '強チェリー', 'スイカ', '強スイカ', '�
 function keySheet(id) { // 機種のカウンター項目。この機種を稼働中なら、今の回数も引き継ぐ
   var a = active(), r = a && a.machine === id ? a : null, mk = marks(id), rows = [], list = h('div', { class: 'krows' }), more = h('div', { class: 'chips wrap' });
   function row(x) {
-    var o = { c: x.c, v: x.v || 0 }, dots = h('div', { class: 'kdots', role: 'group', 'aria-label': '色' }), sw = h('button', { type: 'button', class: 'ksw', 'aria-expanded': 'false', onclick: function () { var on = dots.hidden; rows.forEach(function (y) { y.fold(); }); if (on) { dots.hidden = false; sw.setAttribute('aria-expanded', 'true'); } } });
+    var o = { c: x.c, v: x.v || 0, s: x.s, u: x.u }, dots = h('div', { class: 'kdots', role: 'group', 'aria-label': '色' }), sw = h('button', { type: 'button', class: 'ksw', 'aria-expanded': 'false', onclick: function () { var on = dots.hidden; rows.forEach(function (y) { y.fold(); }); if (on) { dots.hidden = false; sw.setAttribute('aria-expanded', 'true'); } } });
     o.i = h('input', { type: 'text', maxlength: 20, 'aria-label': '項目の名前', placeholder: '項目の名前' }); o.i.value = x.n; o.i.addEventListener('input', ideas);
     o.fold = function () { dots.hidden = true; sw.setAttribute('aria-expanded', 'false'); };
     function show() { sw.style.background = COLORS[o.c][1]; sw.setAttribute('aria-label', '色を変える（今は' + COLORS[o.c][0] + '）'); [].forEach.call(dots.children, function (d, i) { d.setAttribute('aria-pressed', String(i === o.c)); }); }
@@ -551,10 +624,10 @@ function keySheet(id) { // 機種のカウンター項目。この機種を稼�
   function ideas() { var have = rows.map(function (y) { return y.i.value.trim(); }); more.textContent = ''; if (rows.length >= KMAX) return add(more, h('p', { class: 'note' }, '項目は9個までです。')); add(more, [h('button', { type: 'button', onclick: function () { put(''); } }, '＋ 項目を追加')].concat(preset(id).map(function (x) { return x.n; }).concat(IDEAS).filter(function (n, i, z) { return z.indexOf(n) === i && have.indexOf(n) < 0; }).map(function (n) { return h('button', { type: 'button', onclick: function () { put(n); } }, (mk[n] ? '★' : '') + n); }))); }
   function fill(L) { rows = []; list.textContent = ''; L.forEach(row); ideas(); }
   fill(r ? r.k : counters(id));
-  sheet('カウンターの項目と色', [h('p', { class: 'note' }, mach(id, r && r.mn).name + ' の項目として覚え、次の稼働からも使います。左の色を押すと変えられます。'), list, more, h('div', { class: 'gap' }, btn('初期の項目に戻す', function () { var old = {}; rows.forEach(function (o) { old[o.i.value.trim()] = o.v; }); fill(paint(preset(id).map(function (x) { return { n: x.n, v: old[x.n] }; }))); }, 'wide'))], btn('この項目にする', function () {
-    var k = rows.map(function (o) { return { n: o.i.value.trim(), v: o.v, c: o.c }; }).filter(function (x) { return x.n; });
+  sheet('カウンターの項目と色', [h('p', { class: 'note' }, mach(id, r && r.mn).name + ' の項目として覚え、次の稼働からも使います。左の色を押すと変えられます。'), list, more, h('div', { class: 'gap' }, btn('初期の項目に戻す', function () { var old = {}; rows.forEach(function (o) { old[o.i.value.trim()] = o; }); fill(paint(preset(id).map(function (x) { var y = old[x.n] || {}; return { n: x.n, v: y.v, s: y.s, u: y.u }; }))); }, 'wide'))], btn('この項目にする', function () {
+    var k = rows.map(function (o) { return { n: o.i.value.trim(), v: o.v, c: o.c, s: o.s, u: o.u }; }).filter(function (x) { return x.n; });
     if (!k.length) return toast('項目を1つ以上入れてください'); if (k.some(function (x, i) { return k.some(function (y, j) { return j < i && y.n === x.n; }); })) return toast('同じ名前の項目があります');
-    k = paint(k); if (r) { r.k = k; r.log = []; saveRecs(); } set.counters[id] = k.map(function (x) { return { n: x.n, c: x.c }; }); store('settings', set); close(); render(); toast('カウンターの項目を保存しました');
+    k = paint(k); if (r) { r.k = k; stFix(r); r.log = []; saveRecs(); } set.counters[id] = counterSet(k); store('settings', set); close(); render(); toast('カウンターの項目を保存しました');
   }, 'main'));
 }
 function addSpin(r) { // パチンコ: 前に足してからの回転数を足していく
@@ -740,7 +813,7 @@ function editSheet(r, isNew, d) { // 稼働中・記録後・手入力の追加�
     pre: field({ label: '着席時の回転数', type: 'number', min: 0, value: s.preGames }), pb: field({ label: '着席時のBIG', type: 'number', min: 0, value: s.preBig }), pr: field({ label: '着席時のREG', type: 'number', min: 0, value: s.preReg }), games: field({ label: r.p ? '通常時の回転数' : '自分の回転数', type: 'number', min: 0, value: d ? s.own : own(r), full: !act }), memo: field({ label: 'メモ', area: true, ph: MEMOPH, value: s.memo }) }, tb = tieBox(act || isNew ? [] : tied(r), s.nt); if (tb.el) f.memo.firstChild.textContent = s.memo ? '収支の記録のメモ' : 'メモを追加';
   var g0 = d ? null : f.games.input.value, k = {}; KEYS.forEach(function (x) { k[x] = field({ label: LABEL[x], type: 'number', min: 0, value: s.c[x] }); });
   var kb = h('div', {}), kf, kid = s.machine;
-  function kind(id) { kid = id; kb.textContent = ''; if (Logic.machine(id)) { kf = null; add(kb, [h('div', { class: 'grid2' }, k.grape, k.cherry), h('div', { class: 'grid3 gap' }, KEYS.slice(2).map(function (x) { return k[x]; })), h('p', { class: 'note' }, '「不明」は、単独かチェリー重複かわからなかった回数です。'), ug, uc]); } else { kf = (r.p || id === s.machine ? s.k : counters(id)).map(function (x) { var y = field({ label: x.n, type: 'number', min: 0, value: x.v }); y.n = x.n; y.c = x.c; return y; }); add(kb, h('div', { class: 'grid2' }, kf)); } if (eb) eb.upd(); }
+  function kind(id) { kid = id; kb.textContent = ''; if (Logic.machine(id)) { kf = null; add(kb, [h('div', { class: 'grid2' }, k.grape, k.cherry), h('div', { class: 'grid3 gap' }, KEYS.slice(2).map(function (x) { return k[x]; })), h('p', { class: 'note' }, '「不明」は、単独かチェリー重複かわからなかった回数です。'), ug, uc]); } else { kf = (r.p || id === s.machine ? s.k : counters(id)).map(function (x) { var y = field({ label: x.n, type: 'number', min: 0, value: x.v }); y.n = x.n; y.c = x.c; return y; }); add(kb, h('div', { class: 'grid2' }, kf)); if (r.st && id === r.machine) add(kb, [h('h3', {}, '状態ごとの内訳'), h('div', { class: 'tw tight stt' }, stTable(r)), h('p', { class: 'note' }, '上の合計を直すと、差は「' + r.st.n[0] + '」に入ります。' + (act ? '状態ごとに直すときは、カウント画面でいまの状態のボタンをもう一度押します。' : ''))]); } if (eb) eb.upd(); }
   function auto() { var c = {}; KEYS.forEach(function (x) { c[x] = int(k[x].input.value, 0); }); return [{ p: r.p, status: 'done', machine: kid, c: c, preGames: int(f.pre.input.value, 0), preBig: int(f.pb.input.value, null), preReg: int(f.pr.input.value, null), useGrape: ug.input.checked, useCherry: uc.input.checked }, int(f.games.input.value, 0), hb.get()]; }
   var m = moneyFields(s, { hall: s.hall, fresh: isNew, yen: r.p }), ug = check('ブドウを推定に使う', s.useGrape), uc = check('チェリーを推定に使う', s.useCherry), wb = whyBox(str(s.why)), hb = hintBox(d ? s.hint : hintOf(r), function () { eb.upd(); }), eb = evBox(s.ev, m, auto), wf = whoField(s.who, function (v) { m.who(v); }); kind(s.machine);
   [f.games, f.pre, f.pb, f.pr, ug, uc].concat(KEYS.map(function (x) { return k[x]; })).forEach(function (x) { x.input.addEventListener('input', eb.upd); });
@@ -755,7 +828,7 @@ function editSheet(r, isNew, d) { // 稼働中・記録後・手入力の追加�
     var b0 = int(f.pb.input.value, null), pr = int(f.pr.input.value, null), pre = int(f.pre.input.value, 0);
     if ((b0 == null) !== (pr == null)) return toast('着席時のBIGとREGは両方入力してください');
     if ((b0 || 0) + (pr || 0) > pre) return toast('着席時のボーナス回数が回転数より多くなっています');
-    r.date = f.date.input.value; r.hall = f.hall.input.value; r.machine = kid; r.mn = mach(kid, r.mn).name; if (kf) { var nk = kf.map(function (x) { return { n: x.n, v: int(x.input.value, 0), c: x.c }; }); if (JSON.stringify(nk) !== JSON.stringify(r.k)) { r.k = nk; r.log = []; } } else if (r.k.length) { r.k = []; r.log = []; } r.no = f.no.input.value.trim(); r.why = wb.get(); r.ev = eb.get(); r.preGames = pre; r.preBig = b0; r.preReg = pr; r.photos = normPhotos(pb.list()); r.memo = f.memo.input.value; r.useGrape = ug.input.checked; r.useCherry = uc.input.checked;
+    var mc = r.machine !== kid; r.date = f.date.input.value; r.hall = f.hall.input.value; r.machine = kid; r.mn = mach(kid, r.mn).name; if (kf) { var nk = kf.map(function (x) { return { n: x.n, v: int(x.input.value, 0), c: x.c }; }); if (mc || JSON.stringify(nk) !== JSON.stringify(r.k.map(function (x) { return { n: x.n, v: x.v, c: x.c }; }))) { var ok0 = mc ? counters(kid) : r.k; nk.forEach(function (x) { var y = ok0.filter(function (z) { return z.n === x.n; })[0]; if (y && y.s) x.s = y.s; if (y && y.u) x.u = y.u; }); r.k = nk; r.log = []; } } else if (r.k.length) { r.k = []; r.log = []; } if (mc && act) stInit(r); else { if (mc) r.st = null; stFix(r); } r.no = f.no.input.value.trim(); r.why = wb.get(); r.ev = eb.get(); r.preGames = pre; r.preBig = b0; r.preReg = pr; r.photos = normPhotos(pb.list()); r.memo = f.memo.input.value; r.useGrape = ug.input.checked; r.useCherry = uc.input.checked;
     var changed = false; KEYS.forEach(function (x) { var n = int(k[x].input.value, 0); if (n !== r.c[x]) changed = true; r.c[x] = n; }); if (changed) r.log = [];
     r.who = wf.get(); Object.assign(r, m.get());
     setHint(r, hb.get());
@@ -940,7 +1013,7 @@ function viewStock(box) {
 }
 function viewMemo(v) {
   var box = h('div', { class: 'scroll' }), res = h('div', {}), A = allNotes(); v.appendChild(box);
-  add(box, segBtns('mt', [['note', '稼働メモ'], ['stock', '貯玉']], memoTab, function (x) { memoTab = x; })); if (memoTab === 'stock') return viewStock(box);
+  add(box, segBtns('mt', [['note', '稼働メモ'], ['stock', '貯玉'], ['unit', '台データ']], memoTab, function (x) { memoTab = x; })); if (memoTab === 'unit') return viewUnits(box); if (memoTab === 'stock') return viewStock(box);
   var q = h('input', { class: 'search', type: 'search', placeholder: 'メモを検索', 'aria-label': 'メモを検索' }); q.value = mq.q; q.addEventListener('input', function () { mq.q = q.value.trim(); draw(); });
   var uniq = function (k) { return A.map(function (n) { return n[k]; }).filter(function (x, i, a) { return x && a.indexOf(x) === i; }); };
   var sel = function (k, label, opts) { if (mq[k] && !opts.some(function (x) { return x[0] === mq[k]; })) mq[k] = ''; return field({ label: label, options: [['', 'すべて']].concat(opts), value: mq[k], on: function (e) { mq[k] = e.target.value; draw(); } }); };
@@ -959,6 +1032,129 @@ function viewMemo(v) {
     A.length > 0 && h('div', { class: 'gap' }, btn('メモをCSVで書き出す', function () { saveFile('slot-memo-' + today() + '.csv', 'text/csv', Logic.notesCsv(A.slice().reverse())); }, 'wide'))]);
 }
 
+/* ---------- 台データ ---------- */
+// 自分で見た台の1日分（ジャグラーだけ）。{id, date, hall, machine, no, g=総回転数, b=BIG, r=REG}
+// 自分の稼働は写しを持たず、記録から毎回拾う（ownUnits）。同じ日・同じ台を入力していれば、入力した数字を優先する
+function normUnit(x) {
+  x = obj(x); var no = Logic.unitNo(x.no), hall = str(x.hall).trim(), g = int(x.g, 0), b = int(x.b, 0), r = int(x.r, 0);
+  if (!Logic.machine(x.machine) || !/^\d{4}-\d{2}-\d{2}$/.test(x.date) || !hall || !no || !(g > 0) || b + r > g) return null;
+  return { id: str(x.id) || uid(), date: x.date, hall: hall, machine: x.machine, no: no, g: g, b: b, r: r };
+}
+function saveUnits() { store('units', units); }
+function ukey(x) { return x.date + '|' + x.no; }
+function ownUnits(hall, id) {
+  var o = {}; recs.forEach(function (r) {
+    if (r.status !== 'done' || r.hall !== hall || r.machine !== id) return; var no = Logic.unitNo(r.no), hi = hintOf(r), nc = noCount(r), pre = r.preBig != null, g = r.games + (pre ? r.preGames : 0); if (!no || !(g > 0) || nc && !hi) return;
+    var x = { rec: r, date: r.date, hall: hall, machine: id, no: no, g: g, b: bigs(r) + (r.preBig || 0), r: regs(r) + (r.preReg || 0), nc: nc, hint: hi }, k = ukey(x), y = o[k]; // 同じ日に打ち直した台は、回転数の多いほう
+    if (y) x.hint = y.hint = Math.max(x.hint, y.hint); if (!y || x.g > y.g) o[k] = x;
+  }); return o;
+}
+function unitList(hall, id) { // 入力した台と自分の稼働を合わせた一覧。near・high つき
+  var m = Logic.machine(id), o = ownUnits(hall, id), L = []; if (!m || !hall) return L;
+  units.forEach(function (u) { if (u.hall !== hall || u.machine !== id) return; var w = o[ukey(u)]; delete o[ukey(u)]; L.push({ u: u, date: u.date, hall: hall, machine: id, no: u.no, g: u.g, b: u.b, r: u.r, hint: w ? w.hint : 0 }); });
+  Object.keys(o).forEach(function (k) { L.push(o[k]); });
+  L.forEach(function (x) { var e = Logic.unitEst(m, x.rec ? data(x.rec, x.nc ? 0 : x.rec.games) : { games: x.g, grape: 0, cherry: 0, sBig: 0, cBig: 0, uBig: x.b, sReg: 0, cReg: 0, uReg: x.r }, x.hint); x.near = e.near; x.high = e.high; });
+  return L.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : unoSort(a.no, b.no); });
+}
+function unoSort(a, b) { return (+a || 1e9) - (+b || 1e9) || (a < b ? -1 : a > b ? 1 : 0); }
+var ud = { v: 'day', hall: null, m: '', date: '', by: 'no', cols: 40 }, UBY = [['no', '台番号'], ['tail', '末尾'], ['wd', '曜日'], ['day', '日付']];
+function udInit() {
+  if (ud.hall != null) return; var l = units[units.length - 1], r = recs.filter(function (r) { return Logic.machine(r.machine) && r.hall; }).sort(function (a, b) { return a.date < b.date ? 1 : -1; })[0];
+  ud.hall = l ? l.hall : r ? r.hall : set.favs[0] || ''; ud.m = l ? l.machine : r ? r.machine : 'my5'; ud.date = today();
+}
+function md(d) { return +d.slice(5, 7) + '/' + +d.slice(8); }
+function dayName(d) { return +d.slice(5, 7) + '月' + +d.slice(8) + '日（' + WD[wday(d)] + '）'; }
+function r0(g, n) { return n > 0 && g > 0 ? '1/' + Math.round(g / n) : '—'; }
+function pct(p) { return Math.round(p * 100) + '%'; }
+function hiBar(p) { return h('span', { class: 'upc' }, '設定4以上 ', h('b', {}, pct(p)), h('span', { class: 'utr' }, h('i', { style: 'width:' + (p * 100).toFixed(1) + '%' }))); }
+function uRow(a, t, s, p, fn, few) { return h('button', { type: 'button', class: 'uit' + (few ? ' few' : ''), onclick: fn }, h('span', { class: 'uno' + (a.length > 4 ? ' s' : '') }, a), h('span', { class: 'umid' }, t, h('small', {}, s)), hiBar(p)); }
+function uMark(x) { return x.near > 3 ? 'k' + x.near + (x.g < 3000 && !x.hint ? ' kl' : '') : 'k0'; }
+function uBR(x) { return x.nc ? 'BIG・REGの記録なし' : 'BIG ' + x.b + '　REG ' + x.r; }
+function viewUnits(box) {
+  udInit(); var res = h('div', {}), fh = hallField({ value: ud.hall, on: function (v) { ud.hall = v; draw(); } }), fm = field({ label: '機種', options: MACHINES.map(function (m) { return [m.id, m.name]; }), value: ud.m, on: function (e) { ud.m = e.target.value; draw(); } }), fd = ud.v === 'day' && field({ label: '日付', type: 'date', value: ud.date, on: function (e) { if (e.target.value) { ud.date = e.target.value; draw(); } } });
+  add(box, [h('div', { class: 'uhide' }, segBtns('', [['day', '1日の台'], ['trend', '傾向'], ['map', '色の表']], ud.v, function (x) { ud.v = x; }), h('div', { class: 'grid2' }, fh, fd || fm), fd && h('div', { class: 'gap' }, fm)), res]);
+  function draw() {
+    res.textContent = ''; var L = unitList(ud.hall, ud.m);
+    if (!ud.hall) return add(res, h('p', { class: 'sub gap' }, 'ホールを選ぶと、台データを入れられます。'));
+    if (ud.v === 'day') return drawDay(L); if (!L.length) return add(res, [h('p', { class: 'sub gap' }, 'この店・この機種の台データはまだありません。「1日の台」から入れてください。'), h('p', { class: 'note' }, '台番号を入れた自分の稼働は、自動でここに入ります。')]);
+    if (ud.v === 'trend') drawTrend(L); else drawMap(L);
+  }
+  function drawDay(all) {
+    var L = all.filter(function (x) { return x.date === ud.date; }), c = L.filter(function (x) { return !x.nc; }), s = function (k) { return c.reduce(function (a, x) { return a + x[k]; }, 0); };
+    add(res, [h('div', { class: 'gap' }, btn('台を追加', function () { unitSheet({ date: ud.date, hall: ud.hall, machine: ud.m }); }, 'main wide')), L.length ? [h('div', { class: 'usum' }, h('b', {}, L.length + '台'), c.length > 0 && h('span', {}, '合算 ' + r0(s('g'), s('b') + s('r')) + '　平均 ' + fmt(s('g') / c.length) + '回転')),
+      h('div', { class: 'ulist' }, L.map(function (x) { return uRow(x.no, fmt(x.g) + '回転' + (x.nc ? '' : '　' + r0(x.g, x.b + x.r)), uBR(x) + (x.rec ? '　自分' : ''), x.high, function () { cellSheet(x); }); })), h('p', { class: 'note gap' }, 'BIG・REGからの目安です。低い設定のほうが多いものとして、控えめに計算しています。')]
+      : [h('p', { class: 'sub gap' }, 'この日の台はまだありません。'), h('p', { class: 'note' }, 'ホールのデータカウンターで見た数字を入れてください。台番号を入れた自分の稼働は、自動でここに入ります。')]]);
+  }
+  function drawTrend(L) {
+    var K = { no: function (x) { return x.no; }, tail: function (x) { return /^\d+$/.test(x.no) ? '末尾' + x.no.slice(-1) : ''; }, wd: function (x) { return WD[wday(x.date)] + '曜'; }, day: function (x) { return x.date.slice(-1) + 'のつく日'; } }, lim = ud.by === 'no' || ud.by === 'tail' ? 5 : 3, T = Logic.trend(L, K[ud.by], lim), D = {}; L.forEach(function (x) { D[x.date] = 1; }); D = Object.keys(D).sort();
+    add(res, [h('div', { class: 'gap' }, segBtns('', UBY, ud.by, function (x) { ud.by = x; })), h('div', { class: 'usum' }, h('b', {}, '強い順'), h('span', {}, (D.length > 1 ? md(D[0]) + '〜' : '') + md(D[D.length - 1]) + '　' + D.length + '日・' + L.length + '件')),
+      h('div', { class: 'ulist' }, T.map(function (t) { return uRow(t.k, 'REG ' + r0(t.g, t.r), '合算 ' + r0(t.g, t.b + t.r) + '　' + t.days + '日分', t.high, function () { trendSheet(ud.by, t, ud.hall, ud.m); }, t.few); })),
+      h('p', { class: 'note gap' }, '％は1日ごとの可能性の平均です（回転数の多い日ほど重くみます）。' + (T.some(function (t) { return t.few; }) ? '薄い行は' + lim + '日分より少ないため、下に並べています。' : ''))]);
+  }
+  function drawMap(L) {
+    var D = {}, U = {}, M = {}; L.forEach(function (x) { D[x.date] = 1; U[x.no] = 1; M[ukey(x)] = x; }); D = Object.keys(D).sort(); U = Object.keys(U).sort(unoSort); var all = D.length; D = D.slice(-ud.cols);
+    var ik = ud.hall + '|' + ud.m, st = set.isles[ik] || [], ni = isleCount(U, st), FR = {}, any = false; // 3台以上の並びの枠。薄い色（3,000回転未満）の台は数えない
+    D.forEach(function (d) { Logic.runs(U, st, function (n) { var x = M[d + '|' + n]; return x && x.near > 3 && !/kl/.test(uMark(x)); }).forEach(function (r) { any = true; for (var i = r.a; i <= r.b; i++) FR[d + '|' + U[i]] = 'fr' + (r.all ? ' fa' : '') + (i === r.a ? ' ft' : '') + (i === r.b ? ' fb' : ''); }); });
+    var leg = function (k, t, s) { return h('span', {}, h('i', { class: k, 'aria-hidden': 'true' }, t), s); }, w = h('div', { class: 'uct', tabindex: 0, 'aria-label': '台番号と日付の表' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, '台番号'), D.map(function (d) { return h('th', { scope: 'col' }, md(d), h('br'), WD[wday(d)]); }))),
+      h('tbody', {}, U.map(function (n, i) { return h('tr', { class: i && st.length && Logic.isle(n, st) !== Logic.isle(U[i - 1], st) ? 'sep' : null }, h('th', { scope: 'row' }, n), D.map(function (d) { var x = M[d + '|' + n], f = FR[d + '|' + n]; return h('td', { class: f }, h('button', { type: 'button', class: x ? uMark(x) : 'kx', 'data-k': d + '|' + n, 'aria-label': n + '番台 ' + md(d) + ' ' + (x ? x.near > 3 ? '設定' + x.near + 'に近い' : '設定1から3に近い' : '記録なし') + (f ? /fa/.test(f) ? ' 列の全台' : ' 並び' : '') }, x ? x.near > 3 ? String(x.near) : '・' : '—')); })); }))));
+    w.addEventListener('click', function (e) { var b = e.target.closest('button'), k = b && b.getAttribute('data-k'); if (!k) return; if (M[k]) cellSheet(M[k]); else unitSheet({ date: k.slice(0, 10), hall: ud.hall, machine: ud.m, no: k.slice(11) }); });
+    add(res, [h('div', { class: 'uttl' }, ud.hall + '　' + mach(ud.m).name), h('div', { class: 'uleg' }, leg('k4', '4', '設定4に近い'), leg('k5', '5', '5に近い'), leg('k6', '6', '6に近い'), leg('k0', '・', '1〜3'), leg('k6 kl', '6', '薄い色は3,000回転未満'), any && leg('lf', '', '3台以上の並び'), st.length > 0 && leg('lf fa', '', '列の全台')), w,
+      h('div', { class: 'uhide' }, all > D.length && h('div', { class: 'gap' }, btn('前の日付も表示（残り' + (all - D.length) + '日）', function () { ud.cols += 40; draw(); }, 'wide')), U.length > 1 && h('div', { class: 'gap' }, btn(ni > 1 ? '列の区切りを直す（' + ni + '列）' : '島の列の区切りを決める', function () { isleSheet(ik, U); }, 'wide')), h('p', { class: 'note gap' }, '記録のある日だけを並べています。色は「その設定に近い出方だった」という意味で、設定が決まったわけではありません。スマホを横にすると、表だけを大きく見られます。'))]);
+    w.scrollLeft = 1e6;
+  }
+  draw();
+}
+// 島の列の区切り。列の先頭の台を押すと、そこで分かれる
+function isleCount(U, st) { return U.filter(function (n, i) { return +n > 0 && (!i || Logic.isle(n, st) !== Logic.isle(U[i - 1], st)); }).length; }
+function isleSheet(k, U) {
+  var st = (set.isles[k] || []).slice(), box = h('div', {}), L = U.filter(function (n) { return +n > 0; });
+  function draw() {
+    box.textContent = ''; var G = []; L.forEach(function (n) { var c = Logic.isle(n, st), g = G[G.length - 1]; if (!g || g.c !== c) G.push(g = { c: c, l: [] }); g.l.push(n); });
+    add(box, G.map(function (g, i) { return h('div', { class: 'isl' }, h('b', {}, (i + 1) + '列目'), h('span', { class: 'sub' }, '　' + g.l[0] + (g.l.length > 1 ? '〜' + g.l[g.l.length - 1] : '') + '（' + g.l.length + '台）'), h('div', { class: 'chips wrap' }, g.l.map(function (n, j) { var head = i > 0 && !j; return h('button', { type: 'button', 'data-n': n, 'aria-pressed': String(head), disabled: !i && !j, 'aria-label': n + (head ? ' ここの区切りをなくす' : ' ここから新しい列にする'), onclick: function () { var had = st.filter(function (x) { return Logic.isle(n, [x]) && !Logic.isle(L[L.indexOf(n) - 1], [x]); }); st = had.length ? st.filter(function (x) { return had.indexOf(x) < 0; }) : st.concat(+n).sort(function (a, b) { return a - b; }); draw(); var b = box.querySelector('[data-n="' + n + '"]'); if (b) b.focus({ preventScroll: true }); } }, n); }))); }));
+  }
+  draw(); sheet('島の列の区切り', [h('p', { class: 'note' }, '2列目から、列の先頭になる台番号を押してください。そこで列が分かれます。もう一度押すと元に戻ります。'), box], btn('決定', function () { var n = isleCount(L, st); if (n > 1) set.isles[k] = st; else delete set.isles[k]; set = normSet(set); store('settings', set); close(); render(); toast(n > 1 ? n + '列に分けました' : '列の区切りをなくしました'); }, 'main wide'));
+}
+// 1台の1日分
+function cellSheet(x) {
+  var gr = x.rec && !x.nc && (x.rec.useGrape && x.rec.c.grape || x.rec.useCherry && x.rec.c.cherry);
+  sheet(x.no + '番台　' + dayName(x.date), [h('div', { class: 'uleg one' }, h('span', {}, h('i', { class: uMark(x) }, x.near > 3 ? String(x.near) : '・'), x.near > 3 ? '設定' + x.near + 'に近い出方' : '設定1〜3に近い出方')),
+    h('div', { class: 'ures' }, h('b', {}, fmt(x.g) + '回転'), h('div', { class: 'sub' }, x.nc ? 'BIG・REGの記録なし' : ['BIG ' + x.b + '（' + r0(x.g, x.b) + '）　REG ' + x.r + '（' + r0(x.g, x.r) + '）', h('br'), '合算 ' + r0(x.g, x.b + x.r)], h('br'), '設定4以上 ' + pct(x.high) + (x.hint ? '　' + hintName(x.hint) : ''))),
+    x.rec && h('p', { class: 'note gap' }, '自分の稼働の記録です。' + (gr || x.hint ? [gr && '数えた小役', x.hint && '設定示唆'].filter(Boolean).join('と') + 'も計算に入れています。' : '')), h('p', { class: 'note gap' }, '設定が決まったという意味ではありません。何日分も並べて見てください。')],
+    x.rec ? btn('収支の記録を開く', function () { editSheet(x.rec); }, 'wide') : btn('数字を直す', function () { unitSheet(x.u, true); }, 'wide'));
+}
+// 傾向の行を押したとき。台番号は曜日ごとの強さ、ほかは台番号ごとの強さも出す
+function trendSheet(by, t, hall, id) {
+  var W = [1, 2, 3, 4, 5, 6, 0].map(function (k) { var y = Logic.trend(t.list.filter(function (x) { return wday(x.date) === k; }), function () { return 'a'; }, 0)[0]; return { k: k, v: y ? y.high : null, n: y ? y.days : 0 }; }), mx = Math.max.apply(null, W.map(function (x) { return x.v == null ? -1 : x.v; })), ns = W.filter(function (x) { return x.n; }).map(function (x) { return x.n; }), lo = Math.min.apply(null, ns), hi = Math.max.apply(null, ns), cap = 40, R = t.list.slice().reverse(), box = h('div', { class: 'ulist in' });
+  var sub = by === 'no' ? [] : Logic.trend(t.list, function (x) { return x.no; }, 0).slice(0, 10);
+  (function more(i) { R.slice(i, i + cap).forEach(function (x) { box.appendChild(uRow(by === 'no' ? md(x.date) + '（' + WD[wday(x.date)] + '）' : x.no, fmt(x.g) + '回転', (by === 'no' ? '' : md(x.date) + '（' + WD[wday(x.date)] + '）　') + uBR(x), x.high, function () { cellSheet(x); })); }); if (R.length > i + cap) { var b = btn('さらに表示（残り' + (R.length - i - cap) + '件）', function () { b.remove(); more(i + cap); }, 'wide'); box.appendChild(b); } })(0);
+  sheet(by === 'no' ? t.k + '番台' : t.k, [h('p', { class: 'sub' }, hall + '　' + mach(id).name + '　' + t.days + '日分'), h('div', { class: 'ures' }, h('span', { class: 'sub' }, '設定4以上（平均）'), h('br'), h('b', {}, pct(t.high)), h('span', { class: 'sub' }, '　合算 ' + r0(t.g, t.b + t.r) + '　REG ' + r0(t.g, t.r))),
+    by !== 'wd' && [h('h3', {}, '曜日ごと'), h('div', { class: 'ucols' }, W.map(function (x) { return h('div', { class: x.v != null && x.v === mx ? 'hi' : null }, x.v == null ? '—' : pct(x.v), h('i', { style: 'height:' + (x.v == null ? 0 : Math.max(3, Math.round(x.v * 90))) + 'px' }), WD[x.k]); })), h('p', { class: 'note' }, '1つの曜日は' + (lo === hi ? lo : lo + '〜' + hi) + '日分です。' + (hi < 4 ? 'まだ少ないので、参考までに。' : ''))],
+    sub.length > 1 && [h('h3', {}, '強い台'), h('div', { class: 'ulist in' }, sub.map(function (y) { return uRow(y.k, 'REG ' + r0(y.g, y.r), '合算 ' + r0(y.g, y.b + y.r) + '　' + y.days + '日分', y.high, function () { trendSheet('no', Logic.trend(unitList(hall, id).filter(function (x) { return x.no === y.k; }), function (x) { return x.no; }, 0)[0], hall, id); }); }))], h('h3', {}, 'これまでの記録'), box]);
+}
+// 台の入力。続けて入れるときは、保存すると台番号が1つ進む
+function unitSheet(s, isEdit) {
+  var I = function (l, v) { var f = field({ label: l, type: 'number', min: 0, value: v }); f.classList.add('ubig'); f.input.addEventListener('input', upd); return f; }, f = { no: field({ label: '台番号', value: s.no || '', mode: 'numeric', on: function () { upd(); } }), g: I('総回転数', s.g), b: I('BIG', s.b), r: I('REG', s.r) }, res = h('div', { class: 'ures', 'aria-live': 'polite' }), inf = h('div', {}), foot = btn('', save, 'main wide'), fd = isEdit && field({ label: '日付', type: 'date', value: s.date }); f.no.classList.add('ubig'); f.no.input.maxLength = 10;
+  function get() { return { id: isEdit ? s.id : '', date: isEdit ? fd.input.value : s.date, hall: s.hall, machine: s.machine, no: f.no.input.value, g: num(f.g), b: num(f.b), r: num(f.r) }; }
+  function next() { var n = Logic.unitNo(f.no.input.value); return /^\d+$/.test(n) ? String(+n + 1) : ''; }
+  function upd() {
+    var x = get(), no = Logic.unitNo(x.no), ok = x.g > 0 && x.b != null && x.r != null && x.b + x.r <= x.g, L = unitList(s.hall, s.machine).filter(function (y) { return y.date === x.date; }), same = L.filter(function (y) { return y.no === no && !(isEdit && y.u === s); })[0]; res.textContent = inf.textContent = '';
+    add(res, [h('span', { class: 'sub' }, '設定4以上の可能性'), h('br'), h('b', {}, ok ? pct(Logic.unitEst(Logic.machine(s.machine), { games: x.g, grape: 0, cherry: 0, sBig: 0, cBig: 0, uBig: x.b, sReg: 0, cReg: 0, uReg: x.r }, 0).high) : '—'), ok && h('span', { class: 'sub' }, '　合算 ' + r0(x.g, x.b + x.r) + '　BIG ' + r0(x.g, x.b) + '　REG ' + r0(x.g, x.r))]);
+    if (same) add(inf, h('p', { class: 'note warn gap' }, no + '番台は' + (same.rec ? '自分の稼働から入っています。保存すると、ここで入れた数字を優先します。' : '入力済みです。保存すると、この数字に置き換えます。')));
+    if (!isEdit && L.length) add(inf, h('p', { class: 'note gap' }, 'この日の台：' + L.map(function (y) { return y.no; }).join('　')));
+    foot.textContent = isEdit ? '保存する' : '保存して次の台へ' + (next() ? '（' + next() + '）' : '');
+  }
+  function save() {
+    var x = get(); if (!Logic.unitNo(x.no)) return toast('台番号を入力してください'); if (!x.date) return toast('日付を入力してください'); if (!(x.g > 0)) return toast('総回転数を入力してください'); if (x.g > 20000) return toast('総回転数が多すぎます。数字を確認してください'); if (x.b == null || x.r == null) return toast('BIGとREGを入力してください（ないときは0）');
+    var n = normUnit(x); if (!n) return toast('BIG・REGの回数が回転数より多くなっています');
+    units = units.filter(function (y) { return !(y.id === n.id || y.hall === n.hall && y.machine === n.machine && ukey(y) === ukey(n)); }).concat(n); saveUnits(); toast(n.no + '番台を保存しました');
+    if (isEdit) { close(); return render(); }
+    var q = next(); [f.g, f.b, f.r].forEach(function (y) { y.input.value = ''; }); f.no.input.value = q; render(); upd(); (q ? f.g : f.no).input.focus();
+  }
+  upd();
+  sheet(isEdit ? '台データを直す' : '台を追加', [h('p', { class: 'sub' }, s.hall + '　' + mach(s.machine).name + (isEdit ? '' : '　' + dayName(s.date))), h('div', { class: 'grid2' }, f.no, f.g, f.b, f.r), fd && h('div', { class: 'gap' }, fd), res, inf, h('p', { class: 'note gap' }, 'BIG・REGだけの計算なので、1日分は目安です。'),
+    isEdit && h('div', { class: 'gap' }, btn('この台データを削除', function () { sheet('削除しますか？', h('p', {}, s.no + '番台　' + dayName(s.date) + 'の台データを削除します。元に戻せません。'), [btn('やめる', close), btn('削除する', function () { units = units.filter(function (y) { return y !== s; }); saveUnits(); close(); render(); }, 'danger')]); }, 'danger wide'))], foot);
+}
+
 /* ---------- 機種 ---------- */
 var pick = null, dataTab = 'find', dq = '', dscope = 'c';
 function table(head, rows, wrap) { return h('div', { class: wrap ? 'tw tight cmp' : 'tw tight' }, h('table', {}, h('thead', {}, h('tr', {}, head.map(function (x) { return h('th', {}, x); }))), h('tbody', {}, rows.map(function (r) { return h('tr', {}, r.map(function (c, i) { return h('td', { class: wrap && !i ? 'wrap' : null }, c); })); })))); }
@@ -970,7 +1166,7 @@ function viewData(v) {
     add(box, [btn('← 機種一覧', function () { pick = null; render(); }), h('h1', { class: 'gap' }, M.name), h('p', { class: 'sub' }, [M.maker, M.date && '導入 ' + M.date.replace(/-/g, '/'), M.pay && '機械割 ' + M.pay].filter(Boolean).join('　')), M.prob && h('p', { class: 'sub' }, '大当り確率 ' + M.prob + (M.sets ? '（設定1〜6）' : '')),
       h('div', { class: LIST && !pp ? 'tiles' : 'tiles two' }, [['自分の稼働', mine.length + '回'], ['差' + U(pp), val(mm.length ? mm.reduce(function (a, x) { return a + x.diff; }, 0) : null, U(pp))], ['全国の設置', M.n ? fmt(M.n) + '店' : '—']].slice(0, LIST && !pp ? 3 : 2).map(function (t) { return h('div', { class: 'tile' }, h('small', {}, t[0]), h('b', {}, t[1])); })),
       h('h2', {}, 'メモ'), nn.map(function (n) { return noteCard(n, 'machine'); }), btn('この機種のメモを書く', function () { noteSheet({ date: today(), hall: '', machine: pick }, true); }, 'wide')]);
-    if (M.jug) jugDetail(box, M.jug); else if (!pp) { var pk = marks(pick), kl = counters(pick); add(box, [h('h2', {}, '稼働中のカウンター'), h('div', { class: 'ktags' }, kl.map(function (x) { return h('span', { style: 'background:' + COLORS[x.c][1] }, (pk[x.n] ? '★' : '') + x.n); })), h('p', { class: 'note' }, Object.keys(pk).length ? '★は設定差があるとされる項目です（' + CATALOG_ASOF.replace(/-/g, '/') + ' 時点の解析情報）。' : 'この機種の設定差は確認できていないため、標準の項目です。自由に変えられます。'), btn('項目と色を変える', function () { keySheet(pick); }, 'wide')]); }
+    if (M.jug) jugDetail(box, M.jug); else if (!pp) { var pk = marks(pick), kl = counters(pick); add(box, [h('h2', {}, '稼働中のカウンター'), h('div', { class: 'ktags' }, kl.map(function (x) { return h('span', { style: 'background:' + COLORS[x.c][1] }, (pk[x.n] ? '★' : '') + x.n); })), h('p', { class: 'note' }, Object.keys(pk).length ? '★は設定差があるとされる項目です（' + CATALOG_ASOF.replace(/-/g, '/') + ' 時点の解析情報）。' : 'この機種の設定差は確認できていないため、標準の項目です。自由に変えられます。'), btn('項目と色を変える', function () { keySheet(pick); }, 'wide'), h('div', { class: 'gap' }, btn('状態（CZ・AT中など）の分け方', function () { stSheet(pick); }, 'wide'))]); }
     if (M.halls.length && (area() || {}).p === '北海道') add(box, [h('h2', {}, '札幌の設置店（' + M.halls.length + '店）'), table(['ホール', '区', '台数'], M.halls.slice().sort(function (a, b) { return b[1] - a[1]; }).map(function (x) { return [x[0].name, x[0].city.replace('札幌市', ''), x[1] + '台']; }), true), h('p', { class: 'note' }, CATALOG_ASOF.replace(/-/g, '/') + ' 時点の掲載情報です。')]);
     return;
   }
@@ -1364,7 +1560,7 @@ function saveFile(name, mime, text) {
 }
 function backup() {
   var now = Date.now(), ids = [], name = 'slot-backup-' + today(); notes.concat(recs).forEach(function (n) { n.photos.forEach(function (p) { ids.push(p.id); }); });
-  var s = JSON.stringify({ app: 'slot-kanri', version: 11, moves: moves, group: set.group, oya: set.oya, members: set.members, settle: settles, kinds: set.kinds, unit: set.unit, stock: stock, rates: set.rates, counters: set.counters, whys: set.whys, favs: set.favs, area: set.area, notes: notes, records: recs.map(function (r) { if (r.status !== 'active') return r; var c = Object.assign({}, r); c.clock = Object.assign({}, r.clock, { base: Logic.ownGames(r.clock, now, set.sec), since: now }); return c; }) });
+  var s = JSON.stringify({ app: 'slot-kanri', version: 14, states: set.states, units: units, isles: set.isles, moves: moves, group: set.group, oya: set.oya, members: set.members, settle: settles, kinds: set.kinds, unit: set.unit, stock: stock, rates: set.rates, counters: set.counters, whys: set.whys, favs: set.favs, area: set.area, notes: notes, records: recs.map(function (r) { if (r.status !== 'active') return r; var c = Object.assign({}, r); c.clock = Object.assign({}, r.clock, { base: Logic.ownGames(r.clock, now, set.sec), since: now }); return c; }) });
   if (N && ids.length) N.saveBackup(name + '.zip', s, JSON.stringify(ids)); else saveFile(name + '.json', 'application/json', s);
 }
 function restore(text, added) { // added=zip から取り出した写真
@@ -1374,8 +1570,9 @@ function restore(text, added) { // added=zip から取り出した写真
   var add2 = d.records.map(normRec).filter(function (r) { if (!r || have[r.id]) return false; have[r.id] = 1; if (r.status === 'active') { r.games = Math.floor(r.clock.base); r.status = 'done'; delete r.clock; r.log = []; snapshot(r); } return true; });
   var hn = {}; notes.forEach(function (n) { hn[n.id] = 1; }); var addN = (Array.isArray(d.notes) ? d.notes : []).map(normNote).filter(function (n) { if (!n || hn[n.id]) return false; hn[n.id] = 1; return true; });
   var addS = 0, newS = {}; (Array.isArray(d.stock) ? d.stock : []).map(function (x) { return normStock(x, add2); }).forEach(function (x) { if (x && !stock.some(function (y) { return y.id === x.id || y.hall === x.hall && y.p === x.p && y.y === x.y && y.note === x.note; })) { stock.push(x); newS[x.id] = 1; addS++; } }); saveStock();
+  var addU = 0; (Array.isArray(d.units) ? d.units : []).map(normUnit).forEach(function (x) { if (x && !units.some(function (y) { return y.id === x.id || y.hall === x.hall && y.machine === x.machine && ukey(y) === ukey(x); })) { units.push(x); addU++; } }); if (addU) saveUnits();
   add2.forEach(function (r) { if (r.sa && !newS[r.sa.id]) r.sa = null; }); // 今ある控えには、復元した記録の分を反映しない
-  recs = recs.concat(add2); notes = notes.concat(addN); var ps = normSet(Object.assign({}, set, { group: set.group || d.group === true, oya: set.oya === '親' ? d.oya : set.oya, members: set.members.concat(Array.isArray(d.members) ? d.members : []), unit: set.unit === '円' ? d.unit : set.unit, favs: set.favs.concat(Array.isArray(d.favs) ? d.favs : []), area: set.area || d.area, whys: set.whys.concat(Array.isArray(d.whys) ? d.whys : []), kinds: { s: set.kinds.s.concat(obj(d.kinds).s || []), p: set.kinds.p.concat(obj(d.kinds).p || []) }, rates: set.rates.concat(Array.isArray(d.rates) ? d.rates : []), counters: Object.assign({}, obj(d.counters), set.counters) })); set = ps; store('settings', set); Object.keys(obj(d.settle)).forEach(function (k) { var x = settles[k] ? null : normSettle(k, d.settle[k]); if (x) { settles[k] = x; moveOld(k, d.settle[k]); } }); (Array.isArray(d.moves) ? d.moves : []).map(normMove).forEach(function (m) { if (m && !moves.some(function (y) { return y.id === m.id; })) moves.push(m); }); saveMoves(); store('settle', settles); saveRecs(); saveNotes(); var use = {}; notes.concat(recs).forEach(function (n) { n.photos.forEach(function (p) { use[p.id] = 1; }); }); delPhotos((added || []).filter(function (id) { return !use[id]; })); render(); toast('稼働' + add2.length + '件、メモ' + addN.length + '件' + (addS ? '、貯玉' + addS + '件' : '') + 'を復元しました');
+  var nI = Object.keys(set.isles).length; recs = recs.concat(add2); notes = notes.concat(addN); var ps = normSet(Object.assign({}, set, { group: set.group || d.group === true, oya: set.oya === '親' ? d.oya : set.oya, members: set.members.concat(Array.isArray(d.members) ? d.members : []), unit: set.unit === '円' ? d.unit : set.unit, favs: set.favs.concat(Array.isArray(d.favs) ? d.favs : []), area: set.area || d.area, whys: set.whys.concat(Array.isArray(d.whys) ? d.whys : []), kinds: { s: set.kinds.s.concat(obj(d.kinds).s || []), p: set.kinds.p.concat(obj(d.kinds).p || []) }, rates: set.rates.concat(Array.isArray(d.rates) ? d.rates : []), counters: Object.assign({}, obj(d.counters), set.counters), isles: Object.assign({}, obj(d.isles), set.isles), states: Object.assign({}, obj(d.states), set.states) })); nI = Object.keys(ps.isles).length - nI; set = ps; store('settings', set); Object.keys(obj(d.settle)).forEach(function (k) { var x = settles[k] ? null : normSettle(k, d.settle[k]); if (x) { settles[k] = x; moveOld(k, d.settle[k]); } }); (Array.isArray(d.moves) ? d.moves : []).map(normMove).forEach(function (m) { if (m && !moves.some(function (y) { return y.id === m.id; })) moves.push(m); }); saveMoves(); store('settle', settles); saveRecs(); saveNotes(); var use = {}; notes.concat(recs).forEach(function (n) { n.photos.forEach(function (p) { use[p.id] = 1; }); }); delPhotos((added || []).filter(function (id) { return !use[id]; })); render(); toast('稼働' + add2.length + '件、メモ' + addN.length + '件' + (addS ? '、貯玉' + addS + '件' : '') + (addU ? '、台データ' + addU + '件' : '') + (nI > 0 ? '、列の区切り' + nI + '件' : '') + 'を復元しました');
 }
 window.onFileText = restore; window.onFileSaved = function (ok) { toast(ok ? '保存しました' : '保存できませんでした'); };
 window.onBack = function () { if (!$('viewer').hidden) { viewer.shut(); return true; } if (!$('picker').hidden) { picker.shut(); return true; } if (!$('sheet').hidden) { close(); return true; } if (document.body.classList.contains('mini')) { setMini(false); return true; } if (tab === 'data' && pick) { pick = null; render(); return true; } if (tab !== 'play') { go('play'); return true; } return false; };
@@ -1400,7 +1597,7 @@ function viewSet(v) {
     return h('div', { class: 'gap' }, btn('設定を保存', function () {
         if (!(num(f.sec) >= 0.5)) return toast('1回転の秒数は0.5以上で入力してください');
         var a = active(); if (a) { var g = Logic.ownGames(a.clock, Date.now(), set.sec); a.clock = { base: g, since: a.clock.running ? Math.max(a.clock.since, Date.now()) : Date.now(), running: a.clock.running }; saveRecs(); }
-        set = normSet({ sec: num(f.sec), holdBig: num(f.hb), holdReg: num(f.hr), lend: num(f.lend), exch: num(f.exch), plend: num(f.pl), pexch: num(f.px), mode: set.mode, vibrate: set.vibrate, flash: set.flash, cost: set.cost, all: set.all, group: set.group, oya: set.oya, members: set.members, mini: set.mini, theme: set.theme, favs: set.favs, area: set.area, counters: set.counters, whys: set.whys, kinds: set.kinds, rates: set.rates, unit: set.unit }); store('settings', set); toast('保存しました');
+        set = normSet({ isles: set.isles, states: set.states, sec: num(f.sec), holdBig: num(f.hb), holdReg: num(f.hr), lend: num(f.lend), exch: num(f.exch), plend: num(f.pl), pexch: num(f.px), mode: set.mode, vibrate: set.vibrate, flash: set.flash, cost: set.cost, all: set.all, group: set.group, oya: set.oya, members: set.members, mini: set.mini, theme: set.theme, favs: set.favs, area: set.area, counters: set.counters, whys: set.whys, kinds: set.kinds, rates: set.rates, unit: set.unit }); store('settings', set); toast('保存しました');
       }, 'main wide'));
   }
   add(v, h('div', { class: 'scroll sets' }, h('h1', {}, '設定'), h('h2', {}, '画面の色'), h('div', { class: 'themes', role: 'group', 'aria-label': '画面の色' }, Object.keys(THEMES).map(function (k) { return h('button', { type: 'button', class: 'tm', 'data-theme': k, 'aria-pressed': String(set.theme === k), onclick: function () { set.theme = k; store('settings', set); theme(); [].forEach.call(document.querySelectorAll('.tm'), function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-theme') === k)); }); } }, h('i', {}, h('u', {}), h('u', {}), h('u', {})), THEMES[k][0]); })), h('h2', {}, 'カウントボタンを押したとき'), fb, vb, h('h2', {}, '自動カウント'), h('div', { class: 'grid2' }, f.sec, f.hb, f.hr), h('p', { class: 'note' }, 'ジャグラーでボーナスを押すと、消化中のぶんだけ回転数の加算を止めます。止めない場合は0にします。'), saveBtn(), h('h2', {}, LIST ? '自分の地域とホール' : '自分のホール'), hallPrefs(),
