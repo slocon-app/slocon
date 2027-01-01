@@ -110,7 +110,8 @@ function normRec(r) {
   ['invest', 'payout', 'diff', 'lend', 'exch', 'cin', 'cout', 'ev', 'si', 'so', 'fee', 'tc', 'oc'].forEach(function (k) { var v = Logic.num(r[k]); o[k] = v == null ? '' : v; }); o.ocn = str(r.ocn).trim().slice(0, 40); o.who = /^[a-z0-9]{4,20}$/.test(str(r.who)) ? r.who : ''; if (o.p) { if (!(o.lend > 0)) o.lend = DEF.plend; if (o.exch === '') o.exch = DEF.pexch; }
   var sx = obj(r.st); o.st = null; if (!o.p && !Logic.machine(o.machine) && Array.isArray(sx.n)) { var sn = stNames(sx.n); o.st = { n: sn, c: int(sx.c, 0) < sn.length ? int(sx.c, 0) : 0, g: sn.map(function (x, i) { return int((Array.isArray(sx.g) ? sx.g : [])[i], 0); }) }; } stFix(o);
   o.sk = str(r.sk); var sa = obj(r.sa); o.sa = sa.id && Logic.num(sa.n) != null && Logic.num(sa.q) != null ? { id: str(sa.id), n: +sa.n, q: +sa.q, l: Logic.num(sa.l) || Logic.num(o.lend) || (o.p ? DEF.plend : DEF.lend) } : null;
-  if (o.status === 'active') { o.clock = { base: +ck.base || 0, since: +ck.since || Date.now(), running: !!ck.running }; o.log = Array.isArray(r.log) ? r.log.filter(function (l) { return l && (KEYS.indexOf(l.k) >= 0 || !!o.k[l.k]); }).slice(-300) : []; }
+  o.brk = Math.max(0, int(r.brk, 0)); // 終了してから再開するまでの分。稼働時間に入れない
+  if (o.status === 'active') { o.re = r.re === true; o.clock = { base: +ck.base || 0, since: +ck.since || Date.now(), running: !!ck.running }; o.log = Array.isArray(r.log) ? r.log.filter(function (l) { return l && (KEYS.indexOf(l.k) >= 0 || !!o.k[l.k]); }).slice(-300) : []; }
   return o;
 }
 function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
@@ -821,7 +822,7 @@ function editSheet(r, isNew, d) { // 稼働中・記録後・手入力の追加�
     var c = {}; KEYS.forEach(function (x) { c[x] = int(k[x].input.value, 0); });
     return { form: 'edit', id: r.id, date: r.date, v: Object.assign({ who: wf.get(), date: f.date.input.value, hall: f.hall.input.value, machine: kid, mn: mach(kid, r.mn).name, no: f.no.input.value, why: wb.get(), hint: hb.get(), ev: eb.get(), preGames: f.pre.input.value, preBig: f.pb.input.value, preReg: f.pr.input.value, own: f.games.input.value, memo: f.memo.input.value, nt: tb.get(), useGrape: ug.input.checked, useCherry: uc.input.checked, c: c, k: kf ? kf.map(function (x) { return { n: x.n, v: int(x.input.value, 0), c: x.c }; }) : [] }, m.get()) };
   });
-  var body = [wf.el, h('h2', {}, '収支'), m.el, wb.el, !r.p && hb.el, eb.el, h('h2', {}, 'カウント'), kb, h('h2', {}, '台の情報'), h('div', { class: 'grid2' }, f.date, f.hall, f.machine, f.no, !r.p && [f.pre, f.pb, f.pr], f.games), h('h2', { id: 'memoAt' }, 'メモと写真'), tb.el, f.memo, pb.el,
+  var body = [!act && !isNew && canReopen(r) && h('div', { class: 'gap' }, btn('この稼働を再開する', function () { reopenSheet(r); }, 'wide')), wf.el, h('h2', {}, '収支'), m.el, wb.el, !r.p && hb.el, eb.el, h('h2', {}, 'カウント'), kb, h('h2', {}, '台の情報'), h('div', { class: 'grid2' }, f.date, f.hall, f.machine, f.no, !r.p && [f.pre, f.pb, f.pr], f.games), h('h2', { id: 'memoAt' }, 'メモと写真'), tb.el, f.memo, pb.el,
     !isNew && h('div', { class: 'gap' }, btn(act ? 'この稼働を記録せずに削除' : 'この記録を削除', function () { sheet('削除しますか？', h('p', {}, r.date + '　' + r.mn + ' の記録を削除します。元に戻せません。' + (r.sa && stockId(r.sa.id) ? 'この記録で動かした貯玉の控えも、元の数に戻します。' : '')), [btn('やめる', close), btn('削除する', function () { syncStock(r, true); recs = recs.filter(function (x) { return x !== r; }); delPhotos(r.photos.map(function (p) { return p.id; })); saveRecs(); close(); render(); }, 'danger')]); }, 'danger wide'))];
   sheet(act ? '入力・修正' : isNew ? '記録を追加' : '記録を編集', body, btn('保存する', function () {
     if (!f.date.input.value) return toast('日付を入力してください'); if (m.bad()) return toast(m.bad()); if (pb.busy()) return toast(WAITP);
@@ -839,12 +840,27 @@ function editSheet(r, isNew, d) { // 稼働中・記録後・手入力の追加�
   }, 'main'));
   onShut = pb.cancel; return pb;
 }
+// 終了した稼働の再開。今日か前日（日付をまたいだとき）の記録だけ
+function canReopen(r) { var y = new Date(); y.setDate(y.getDate() - 1); return r.machine !== 'c:機種未入力' && r.date <= today() && r.date >= y.getFullYear() + '-' + pad2(y.getMonth() + 1) + '-' + pad2(y.getDate()); }
+function reopenSheet(r) {
+  var a = active(); if (a) return toast('「' + a.mn + '」が稼働中です。終了してから再開してください');
+  sheet('稼働を再開しますか？', [h('p', {}, r.mn + (r.no ? '　' + r.no + '番台' : '') + '　' + fmt(r.games) + '回転'), h('p', {}, '回転数と回数、投資・回収、メモを引き継いで、続きから数えます。もう一度終了するまで、収支の合計には入りません。'), h('p', { class: 'note' }, '間にほかの人が打っていた場合は、再開せずに、新しく稼働を始めてください。直しかけの内容は保存されません。')],
+    [btn('やめる', function () { editSheet(r); }), btn('再開する', function () { reopen(r); }, 'main')]);
+}
+function reopen(r) {
+  var a = /^(\d+):(\d+)$/.exec(r.end), b = /^(\d+):(\d+)$/.exec(hm()); if (r.date === today() && a && b) r.brk = (r.brk || 0) + Math.max(0, b[1] * 60 + +b[2] - a[1] * 60 - a[2]);
+  // 貯玉の控えはいったん元に戻し、次に終了したときに動かす。控えに反映していなかった記録は、反映しないままにする
+  if (r.sa && stockId(r.sa.id)) r.sk = r.sa.id; else if (Logic.saved(r)) r.sk = 'off';
+  if (r.p && r.k[1].v && r.invest === '' && r.cin === r.k[1].v * 1000) r.cin = ''; // 数えた現金は、終了のときに合計を入れ直す
+  r.status = 'active'; r.re = true; r.best = r.high = null; r.log = []; r.clock = { base: r.games, since: Date.now(), running: !r.p };
+  syncStock(r); saveRecs(); close(); setMode(r.p); buzz(30); go('play'); toast('稼働を再開しました');
+}
 function endSheet(r, d) {
   var s = d ? Object.assign({}, r, d.v) : r, yn = !d && r.p && r.cin === '' && r.invest === '' ? r.k[1].v * 1000 : 0, g = field({ label: r.p ? '通常時の合計回転数' : '最終の回転数（データカウンター）', type: 'number', min: 0, value: d ? s.last : r.preGames + own(r) }), m = moneyFields(Object.assign({}, s, { status: 'done' }, yn ? { cin: yn } : null), { hall: r.hall, fresh: true, yen: r.p }), wb = whyBox(str(s.why)), hb = hintBox(d ? s.hint : hintOf(r), function () { eb.upd(); }), eb = evBox(s.ev, m, function () { return [Object.assign({}, r, { status: 'done' }), (num(g) || 0) - r.preGames, hb.get()]; }), memo = field({ label: 'メモ', area: true, ph: MEMOPH, value: s.memo }); eb.upd(); g.input.addEventListener('input', eb.upd);
   var pb = photoBox(r.photos, d && d.photos, function () { return { form: 'end', id: r.id, date: r.date, v: Object.assign({ last: g.input.value, memo: memo.input.value, why: wb.get(), hint: hb.get(), ev: eb.get() }, m.get()) }; });
-  sheet('稼働を終了' + (r.who ? '（' + whoName(r.who) + '）' : ''), [g, h('h2', {}, '収支'), yn > 0 && h('p', { class: 'note' }, '数えた現金 ' + fmt(yn) + '円を、投資に入れてあります。'), m.el, memo, pb.el, !r.p && hb.el, wb.el, eb.el], btn('終了して収支に記録', function () {
+  sheet('稼働を終了' + (r.who ? '（' + whoName(r.who) + '）' : ''), [g, h('h2', {}, '収支'), r.re && h('p', { class: 'note' }, '再開した稼働です。前に入れた投資・回収が残っているので、増えた分を足してください。' + (r.p && !yn && r.k[1].v ? '数えた現金は、前の分と合わせて ' + fmt(r.k[1].v * 1000) + '円です。' : '')), yn > 0 && h('p', { class: 'note' }, '数えた現金 ' + fmt(yn) + '円を、投資に入れてあります。'), m.el, memo, pb.el, !r.p && hb.el, wb.el, eb.el], btn('終了して収支に記録', function () {
     var n = num(g); if (n == null || n < r.preGames) return toast('着席時の' + fmt(r.preGames) + '回転以上で入力してください'); if (m.bad()) return toast(m.bad()); if (pb.busy()) return toast(WAITP);
-    r.photos = normPhotos(pb.list()); r.games = Math.round(n) - r.preGames; r.end = hm(); r.memo = memo.input.value; r.why = wb.get(); r.ev = eb.get(); Object.assign(r, m.get()); r.status = 'done'; delete r.clock; r.log = []; setHint(r, hb.get()); snapshot(r); syncStock(r); saveRecs(); pb.keep(); if (jot && jot.r === r) jotSave(); close(); setMode(r.p); bookMonth = r.date.slice(0, 7); go('book'); toast('収支に記録しました');
+    r.photos = normPhotos(pb.list()); r.games = Math.round(n) - r.preGames; if (!r.re || !r.end || r.date === today()) r.end = hm(); delete r.re; r.memo = memo.input.value; r.why = wb.get(); r.ev = eb.get(); Object.assign(r, m.get()); r.status = 'done'; delete r.clock; r.log = []; setHint(r, hb.get()); snapshot(r); syncStock(r); saveRecs(); pb.keep(); if (jot && jot.r === r) jotSave(); close(); setMode(r.p); bookMonth = r.date.slice(0, 7); go('book'); toast('収支に記録しました');
   }, 'main'));
   onShut = pb.cancel; return pb;
 }
@@ -855,7 +871,7 @@ var mq = { q: '', by: 'date', date: '', hall: '', machine: '', photo: '' };
 function recOf(n) {
   var r = n.rid && recs.filter(function (x) { return x.id === n.rid; })[0]; if (r) return r; if (!n.machine) return null;
   var L = recs.filter(function (x) { return x.date === n.date && x.machine === n.machine && (!n.hall || !x.hall || x.hall === n.hall); });
-  if (L.length > 1) L = L.filter(function (x) { return x.start && n.time >= x.start && (!x.end || n.time <= x.end); }); return L.length === 1 ? L[0] : null;
+  if (L.length > 1) L = L.filter(function (x) { return x.start && n.time >= x.start && (!x.end || x.status === 'active' || n.time <= x.end); }); return L.length === 1 ? L[0] : null;
 }
 // 一覧に出すメモ。同じ台のメモ・写真・収支の記録のメモを1つにまとめる。parts=元のメモ（古い順）、r=結びついた稼働
 function allNotes() {
@@ -1381,7 +1397,7 @@ function snapOf(c) { var o = {}; if (c.res) c.res.rows.forEach(function (r) { o[
 function stOf(d) { // まだ決めていない日は、直前の日の分け方を引き継ぐ（時間・参加者は引き継がない）
   if (settles[d]) return normSettle(d, settles[d]); var l = Object.keys(settles).filter(function (k) { return k < d; }).sort().pop(), s = normSettle(d, l ? settles[l] : {}); s.ps = {}; delete s.sv; Object.keys(s.pay).forEach(function (k) { delete s.pay[k].hours; }); return s;
 }
-function hoursOf(L) { var m = 0; L.forEach(function (r) { var a = /^(\d+):(\d+)$/.exec(r.start), b = /^(\d+):(\d+)$/.exec(r.end); if (a && b) m += Math.max(0, b[1] * 60 + +b[2] - a[1] * 60 - a[2]); }); return Math.round(m / 6) / 10; }
+function hoursOf(L) { var m = 0; L.forEach(function (r) { var a = /^(\d+):(\d+)$/.exec(r.start), b = /^(\d+):(\d+)$/.exec(r.end); if (a && b) m += Math.max(0, b[1] * 60 + +b[2] - a[1] * 60 - a[2] - (r.brk || 0)); }); return Math.round(m / 6) / 10; }
 function stCalc(d, s) {
   var R = recs.filter(function (r) { return r.date === d; }), by = {}; R.forEach(function (r) { (by[r.who] = by[r.who] || []).push(r); });
   var all = whoList(function (id) { return by[id] || s.ps[id]; }); Object.keys(by).forEach(function (id) { if (all.indexOf(id) < 0) all.push(id); });
